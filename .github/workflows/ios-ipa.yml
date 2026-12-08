@@ -1,0 +1,142 @@
+name: Build iOS IPA (unsigned)
+
+# Tạo file .ipa KHÔNG ký (unsigned) để cài bằng Sideloadly / AltStore
+# với Apple ID cá nhân. Không cần tài khoản Apple Developer 99$.
+#
+# Cách dùng: tab Actions → "Build iOS IPA (unsigned)" → Run workflow.
+# Tải artifact "NhotPhim-ipa" → giải nén → cài bằng Sideloadly.
+
+on:
+  workflow_dispatch:
+    inputs:
+      site_url:
+        description: "URL app sẽ mở"
+        required: false
+        default: "https://vinh1712.github.io/nhotphim/"
+      version:
+        description: "Version hiển thị (CFBundleShortVersionString)"
+        required: false
+        default: "1.0.0"
+      build:
+        description: "Build number (để trống = số lần chạy workflow)"
+        required: false
+        default: ""
+      app_name:
+        description: "Tên app trên màn hình chính"
+        required: false
+        default: "Nhót Phim"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    defaults:
+      run:
+        working-directory: app-ios
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app-ios/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create iOS project (nếu chưa có)
+        run: |
+          if [ ! -d ios/App/App.xcodeproj ]; then
+            npx cap add ios
+          fi
+
+      - name: Sync web assets + Capacitor config
+        env:
+          CAP_SERVER_URL: ${{ inputs.site_url }}
+        run: npx cap sync ios
+
+      - name: Patch native project
+        env:
+          SITE_URL: ${{ inputs.site_url }}
+          APP_NAME: ${{ inputs.app_name }}
+          APP_VERSION: ${{ inputs.version }}
+          APP_BUILD: ${{ inputs.build || github.run_number }}
+        run: node scripts/patch-ios.mjs
+
+      - name: Validate Info.plist
+        run: plutil -lint ios/App/App/Info.plist
+
+      - name: Install CocoaPods dependencies
+        run: cd ios/App && pod install
+
+      - name: Build unsigned app
+        run: |
+          set -euo pipefail
+          cd ios/App
+
+          if [ -f App.xcworkspace/contents.xcworkspacedata ]; then
+            TARGET_ARGS=(-workspace App.xcworkspace)
+          else
+            TARGET_ARGS=(-project App.xcodeproj)
+          fi
+
+          xcodebuild "${TARGET_ARGS[@]}" \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/derived" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package .ipa
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/derived/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP_PATH"
+
+          mkdir -p "$RUNNER_TEMP/pkg/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/pkg/Payload/"
+
+          cd "$RUNNER_TEMP/pkg"
+          zip -qry NhotPhim-unsigned.ipa Payload
+
+          cp NhotPhim-unsigned.ipa "$GITHUB_WORKSPACE/NhotPhim-unsigned.ipa"
+          SHA=$(shasum -a 256 NhotPhim-unsigned.ipa | awk '{print $1}')
+          SIZE=$(du -h NhotPhim-unsigned.ipa | awk '{print $1}')
+
+          {
+            echo "### IPA đã build xong"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| App | ${{ inputs.app_name }} |"
+            echo "| Site | ${{ inputs.site_url }} |"
+            echo "| Version | ${{ inputs.version }} (${{ inputs.build || github.run_number }}) |"
+            echo "| Dung lượng | $SIZE |"
+            echo "| SHA-256 | \`$SHA\` |"
+            echo ""
+            echo "Tải artifact **NhotPhim-ipa** ở phần Artifacts của lần chạy này, giải nén rồi cài bằng Sideloadly."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: NhotPhim-ipa
+          path: NhotPhim-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30
