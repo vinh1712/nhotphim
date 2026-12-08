@@ -1,26 +1,27 @@
-# Nhót Phim — app iOS (sideload, không cần App Store)
+# Nhót Phim — app iOS (TrollStore, iOS 15.5+)
 
 Đây là **vỏ native mỏng** (Capacitor 7 + WKWebView) mở thẳng site
-`https://vinh1712.github.io/nhotphim/`. Toàn bộ phim, dữ liệu, giao diện vẫn nằm
-trên web, nên:
+`https://vinh1712.github.io/nhotphim/`. Phim, dữ liệu và giao diện vẫn nằm trên
+web, nên:
 
-- **Thêm phim / sửa lỗi web / đổi giao diện → KHÔNG cần build lại IPA.**
-  Chỉ cần deploy web (push `main`), mở app là thấy ngay.
-- **Chỉ build lại IPA khi** đổi icon, tên app, bundle id, hoặc thêm tính năng native.
+- **Thêm phim / sửa lỗi web → KHÔNG cần build lại IPA.** Deploy web xong mở app
+  là có ngay.
+- **Chỉ build lại IPA khi** đổi icon, tên app, bundle id, hoặc thêm tính năng
+  native.
 
-IPA được build **unsigned** trên GitHub Actions (macOS), sau đó ký bằng Apple ID
-cá nhân (miễn phí) trên Windows bằng Sideloadly.
+IPA build **unsigned** trên GitHub Actions; TrollStore tự ký khi cài nên **không
+cần Apple ID, không hết hạn 7 ngày**.
 
 ---
 
 ## 1. Build IPA
 
-1. Push thư mục này lên GitHub (repo `vinh1712/nhotphim`).
+1. Push code lên GitHub (repo `vinh1712/nhotphim`).
 2. Vào **Actions → Build iOS IPA (unsigned) → Run workflow**.
-3. Chờ ~5–10 phút, tải artifact **NhotPhim-ipa** ở cuối trang chạy.
+3. Chờ ~5–10 phút, tải artifact **NhotPhim-ipa**.
 4. Giải nén được `NhotPhim-unsigned.ipa`.
 
-Tham số khi chạy workflow:
+Tham số:
 
 | Input | Mặc định | Ý nghĩa |
 |---|---|---|
@@ -29,46 +30,42 @@ Tham số khi chạy workflow:
 | `build` | số lần chạy | Build number |
 | `app_name` | `Nhót Phim` | Tên dưới icon |
 
+Có thể up thẳng lên release để tải bằng điện thoại (mở link này bằng Safari
+trên iPhone là tải được):
+
+```bash
+gh release upload tmp-ipa NhotPhim-unsigned.ipa#NhotPhim-1.0.0.ipa \
+  -R vinh1712/nhotphim-web --clobber
+```
+
+Bản đã build & upload sẵn:
+
+<https://github.com/vinh1712/nhotphim-web/releases/download/tmp-ipa/NhotPhim-1.0.0.ipa>
+
 ---
 
-## 2. Cài lên iPhone bằng Sideloadly (Windows, Apple ID free)
+## 2. Cài bằng TrollStore (iOS 15.5)
 
-Chuẩn bị:
+Link tải trực tiếp (mở bằng Safari trên iPhone):
 
-- **Apple Devices** (Microsoft Store) hoặc iTunes — để có driver iPhone.
-- **Sideloadly** — tải ở <https://sideloadly.io>.
-- Cáp USB, iPhone đã Trust This Computer.
+<https://github.com/vinh1712/nhotphim-web/releases/download/tmp-ipa/NhotPhim-1.0.0.ipa>
 
-Các bước:
+1. Tải file `.ipa` về máy (Safari/Files).
+2. Mở **TrollStore** → biểu tượng **+** (hoặc bấm vào file IPA trong Files →
+   Share → TrollStore).
+3. Chọn **Install**.
+4. Ra màn hình chính mở **Nhót Phim**.
 
-1. Cắm iPhone, mở Sideloadly.
-2. Kéo file `NhotPhim-unsigned.ipa` vào ô IPA.
-3. Nhập **Apple ID** (email) vào ô Apple account → **Start**.
-4. Nhập mật khẩu; nếu có 2FA thì nhập mã 6 số khi Sideloadly hỏi.
-5. Trên iPhone: **Settings → General → VPN & Device Management** →
-   chọn Apple ID của bạn → **Trust**.
-6. iOS 16 trở lên: **Settings → Privacy & Security → Developer Mode → On** →
-   khởi động lại máy. (Mục này chỉ hiện sau khi đã cài app lần đầu.)
-7. Mở app **Nhót Phim**.
+Ghi chú:
 
-### Giới hạn của Apple ID miễn phí
+- IPA **không cần ký** — TrollStore ký bằng `ldid` khi cài, app **không hết hạn**.
+- App đặt deployment target **14.0** nên chạy tốt trên **iOS 15.5** (và 16–18).
+- Nếu cài xong mà app văng ngay, xem mục **5**.
 
-- App **hết hạn sau 7 ngày** → phải ký lại (không cần build lại nếu còn file IPA).
-- Tối đa **3 app sideload** trên máy, **10 App ID / 7 ngày**.
-- Ký lại: mở Sideloadly → kéo lại đúng file IPA → Start. **Không xoá app trước
-  khi ký lại** để giữ dữ liệu (đăng nhập, lịch sử xem).
-- Muốn tự ký lại qua Wi-Fi: dùng **AltStore + AltServer** (<https://altstore.io>)
-  trên PC cùng mạng.
+### Nếu không có TrollStore
 
-### Lỗi thường gặp
-
-| Lỗi | Cách xử lý |
-|---|---|
-| `App ID cannot be registered` | Đổi Bundle ID trong Sideloadly (Advanced Options), hoặc sửa `appId` trong `capacitor.config.ts` rồi build lại |
-| App mở lên rồi thoát ngay | Chưa bật **Developer Mode** (iOS 16+), hoặc chứng chỉ đã bị thu hồi → ký lại |
-| `Untrusted Developer` | Trust trong Settings → VPN & Device Management |
-| Không thấy mục Developer Mode | Cài app một lần, sau đó mở Settings → Privacy & Security |
-| Sideloadly lỗi Anisette | Cập nhật Sideloadly, dùng Anisette server mặc định trong Settings của nó |
+Vẫn có thể sideload bằng Sideloadly + Apple ID free (xem bản README trước trong
+lịch sử git). Khi đó app hết hạn sau 7 ngày và phải ký lại.
 
 ---
 
@@ -76,26 +73,35 @@ Các bước:
 
 | Việc bạn làm | Cần build lại IPA? |
 |---|---|
-| Thêm phim, tập mới, sửa metadata | ❌ Không — sync dữ liệu lên Supabase/GitHub Pages là xong |
+| Thêm phim, tập mới, sửa metadata | ❌ Không — deploy dữ liệu là xong |
 | Sửa lỗi giao diện, player, tìm kiếm | ❌ Không — deploy web là app tự cập nhật |
-| Đổi icon, tên app, bundle id | ✅ Có — Run workflow rồi cài đè |
-| Hết hạn 7 ngày (Apple ID free) | ⚠️ Chỉ cần **ký lại** file IPA cũ, không build lại |
+| Đổi icon, tên app, bundle id | ✅ Có — Run workflow rồi cài đè trong TrollStore |
 
 ---
 
 ## 4. Đổi URL / tên / bundle id
 
-- **URL**: đổi input `site_url` khi chạy workflow (hoặc mặc định trong
-  `capacitor.config.ts`, `.github/workflows/ios-ipa.yml`, và nút "Thử lại" trong
-  `www/index.html`).
+- **URL**: input `site_url` khi chạy workflow, hoặc sửa mặc định trong
+  `capacitor.config.ts`, `.github/workflows/ios-ipa.yml`, và nút "Thử lại" của
+  `www/index.html`.
 - **Tên app**: input `app_name` hoặc `appName` trong `capacitor.config.ts`.
-- **Bundle id**: `appId` trong `capacitor.config.ts`
-  (mặc định `com.nhotphim.app`). Đổi bundle id = app mới, dữ liệu cũ không
-  chuyển sang.
+- **Bundle id**: `appId` trong `capacitor.config.ts` (mặc định
+  `com.nhotphim.app`). Đổi = app mới, dữ liệu cũ không chuyển sang.
 
 ---
 
-## 5. Cấu trúc
+## 5. Lỗi thường gặp
+
+| Hiện tượng | Nguyên nhân / cách xử lý |
+|---|---|
+| Cài được nhưng mở là văng | `MinimumOSVersion` trong `Info.plist` lớn hơn iOS máy; hoặc binary không phải `arm64`; hoặc app dùng API chỉ có trên iOS mới hơn. Kiểm tra mục 7 |
+| Trang trắng / "Không kết nối được" | Mất mạng, hoặc `site_url` sai/không có dấu `/` cuối. Mở Safari kiểm tra URL |
+| TrollStore báo lỗi khi cài | Cập nhật TrollStore bản mới; kiểm tra dung lượng trống; thử cài lại |
+| Đổi icon/tên nhưng không thấy | Xoá app cũ rồi cài lại (bundle id đổi = app mới) |
+
+---
+
+## 6. Cấu trúc
 
 ```
 app-ios/
@@ -105,24 +111,32 @@ app-ios/
 │  ├─ icon-1024.png           # icon app
 │  └─ splash-2732x2732.png    # splash screen
 ├─ scripts/patch-ios.mjs      # icon/splash, Info.plist, version, audio session
-└─ ios/                       # project Xcode (Capacitor sinh ra)
+└─ ios/                       # project Xcode (Capacitor sinh ra, target iOS 14)
 ```
 
-Workflow nằm ở `.github/workflows/ios-ipa.yml`.
+Workflow: `.github/workflows/ios-ipa.yml`.
 
 ---
 
-## 6. Ghi chú kỹ thuật
+## 7. Kỹ thuật
 
 - `server.url` khiến app load site remote; `server.errorPath` hiện trang offline
   khi mất mạng.
 - `NSAllowsArbitraryLoadsInWebContent` cho phép media `http://` phát trong
-  WebView (nhiều nguồn phim dùng http).
+  WebView.
 - `AVAudioSession` category `.playback` để phim vẫn có tiếng khi bật công tắc
   im lặng.
-- Link `target="_blank"` (Telegram, trailer…) mở bằng Safari; link nội bộ ở lại
-  trong app (hành vi mặc định của Capacitor).
-- Nếu sau này có Mac: chạy `npm ci && npx cap sync ios` (tạo workspace + Pods),
-  sau đó mở `ios/App/App.xcworkspace` bằng Xcode, chọn team rồi Run.
-  Có tài khoản 99$/năm thì dùng TestFlight (build hết hạn sau 90 ngày) thay cho
-  ký lại 7 ngày.
+- IPA build với `CODE_SIGNING_ALLOWED=NO` (unsigned, arm64) — TrollStore ký khi
+  cài.
+- Kiểm tra IPA sau khi build:
+
+  ```bash
+  unzip -l NhotPhim-unsigned.ipa | head
+  unzip -p NhotPhim-unsigned.ipa 'Payload/App.app/Info.plist' | plutil -p -
+  ```
+
+  `MinimumOSVersion` phải là `14.0` (hoặc ≤ iOS máy) và binary phải có kiến trúc
+  `arm64`.
+
+- Nếu sau này có Mac: `npm ci && npx cap sync ios`, mở
+  `ios/App/App.xcworkspace` bằng Xcode, chọn team rồi Run.
