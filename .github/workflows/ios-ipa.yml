@@ -1,16 +1,16 @@
 name: Build iOS IPA (unsigned)
 
-# Tạo file .ipa KHÔNG ký (unsigned) để cài bằng Sideloadly / AltStore
-# với Apple ID cá nhân. Không cần tài khoản Apple Developer 99$.
+# Tạo file .ipa KHÔNG ký (unsigned) để cài bằng TrollStore (iOS 14–16.6.1)
+# hoặc Sideloadly/AltStore với Apple ID cá nhân.
 #
 # Cách dùng: tab Actions → "Build iOS IPA (unsigned)" → Run workflow.
-# Tải artifact "NhotPhim-ipa" → giải nén → cài bằng Sideloadly.
+# Tải artifact "NhotPhim-ipa" → giải nén → cài bằng TrollStore.
 
 on:
   workflow_dispatch:
     inputs:
       site_url:
-        description: "URL app sẽ mở"
+        description: "URL app sẽ mở (dùng http://192.168.x.x:3000/ để test dev LAN)"
         required: false
         default: "https://vinh1712.github.io/nhotphim/"
       version:
@@ -25,6 +25,14 @@ on:
         description: "Tên app trên màn hình chính"
         required: false
         default: "Nhót Phim"
+      bundle_id:
+        description: "Bundle ID (dùng .dev để cài song song bản phát triển)"
+        required: false
+        default: "com.nhotphim.app"
+      dev_mode:
+        description: "Chế độ dev: xoá cache web mỗi lần mở app"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -64,19 +72,28 @@ jobs:
 
       - name: Sync web assets + Capacitor config
         env:
+          SITE_URL: ${{ inputs.site_url }}
           CAP_SERVER_URL: ${{ inputs.site_url }}
+          APP_ID: ${{ inputs.bundle_id }}
         run: npx cap sync ios
 
       - name: Patch native project
         env:
           SITE_URL: ${{ inputs.site_url }}
+          APP_ID: ${{ inputs.bundle_id }}
           APP_NAME: ${{ inputs.app_name }}
           APP_VERSION: ${{ inputs.version }}
           APP_BUILD: ${{ inputs.build || github.run_number }}
+          NH_DEV: ${{ inputs.dev_mode && '1' || '' }}
         run: node scripts/patch-ios.mjs
 
       - name: Validate Info.plist
         run: plutil -lint ios/App/App/Info.plist
+
+      - name: Validate storyboards
+        run: |
+          xmllint --noout ios/App/App/Base.lproj/Main.storyboard
+          xmllint --noout ios/App/App/Base.lproj/LaunchScreen.storyboard
 
       - name: Install CocoaPods dependencies
         run: cd ios/App && pod install
@@ -125,12 +142,14 @@ jobs:
             echo "| | |"
             echo "|---|---|"
             echo "| App | ${{ inputs.app_name }} |"
+            echo "| Bundle ID | \`${{ inputs.bundle_id }}\` |"
             echo "| Site | ${{ inputs.site_url }} |"
             echo "| Version | ${{ inputs.version }} (${{ inputs.build || github.run_number }}) |"
+            echo "| Dev mode | ${{ inputs.dev_mode }} |"
             echo "| Dung lượng | $SIZE |"
             echo "| SHA-256 | \`$SHA\` |"
             echo ""
-            echo "Tải artifact **NhotPhim-ipa** ở phần Artifacts của lần chạy này, giải nén rồi cài bằng Sideloadly."
+            echo "Tải artifact **NhotPhim-ipa** ở phần Artifacts, giải nén rồi cài bằng TrollStore (hoặc Sideloadly)."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload IPA

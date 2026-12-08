@@ -25,10 +25,12 @@ Tham số:
 
 | Input | Mặc định | Ý nghĩa |
 |---|---|---|
-| `site_url` | `https://vinh1712.github.io/nhotphim/` | URL app mở |
+| `site_url` | `https://vinh1712.github.io/nhotphim/` | URL app mở (có thể là `http://192.168.x.x:3000/`) |
 | `version` | `1.0.0` | Version hiển thị |
 | `build` | số lần chạy | Build number |
 | `app_name` | `Nhót Phim` | Tên dưới icon |
+| `bundle_id` | `com.nhotphim.app` | Bundle ID — dùng `.dev` để cài song song |
+| `dev_mode` | `false` | Xoá cache web mỗi lần mở app |
 
 Có thể up thẳng lên release để tải bằng điện thoại (mở link này bằng Safari
 trên iPhone là tải được):
@@ -69,6 +71,26 @@ lịch sử git). Khi đó app hết hạn sau 7 ngày và phải ký lại.
 
 ---
 
+## 2b. Test code web trên iPhone (dev, không cần push)
+
+1. Trên PC: chạy `npm run dev` trong repo web, mở firewall cho cổng 3000.
+2. Lấy IP LAN: `ipconfig` → dòng `IPv4 Address` (ví dụ `192.168.1.20`).
+3. Run workflow với:
+   - `site_url` = `http://192.168.1.20:3000/`
+   - `bundle_id` = `com.nhotphim.app.dev`
+   - `dev_mode` = ✅
+4. Cài IPA vừa build bằng TrollStore — nó nằm **song song** với app thật.
+5. Lần đầu mở, iPhone hỏi **Local Network** → Allow.
+
+Lưu ý:
+
+- Cùng Wi-Fi, PC không sleep.
+- `dev_mode` xoá cache web mỗi lần mở → luôn thấy code mới (không xoá
+  cookie/đăng nhập).
+- App dev dùng bundle id khác nên **không ghi đè** app thật, dữ liệu tách riêng.
+
+---
+
 ## 3. Cập nhật về sau
 
 | Việc bạn làm | Cần build lại IPA? |
@@ -82,11 +104,12 @@ lịch sử git). Khi đó app hết hạn sau 7 ngày và phải ký lại.
 ## 4. Đổi URL / tên / bundle id
 
 - **URL**: input `site_url` khi chạy workflow, hoặc sửa mặc định trong
-  `capacitor.config.ts`, `.github/workflows/ios-ipa.yml`, và nút "Thử lại" của
-  `www/index.html`.
+  `capacitor.config.ts` và `.github/workflows/ios-ipa.yml`.
 - **Tên app**: input `app_name` hoặc `appName` trong `capacitor.config.ts`.
-- **Bundle id**: `appId` trong `capacitor.config.ts` (mặc định
-  `com.nhotphim.app`). Đổi = app mới, dữ liệu cũ không chuyển sang.
+- **Bundle id**: input `bundle_id` khi chạy workflow (patch vào
+  `project.pbxproj`). Mặc định `com.nhotphim.app`; dùng `com.nhotphim.app.dev`
+  cho bản test cài song song. Đổi bundle id = app mới, dữ liệu cũ không chuyển
+  sang.
 
 ---
 
@@ -97,6 +120,7 @@ lịch sử git). Khi đó app hết hạn sau 7 ngày và phải ký lại.
 | Cài được nhưng mở là văng | `MinimumOSVersion` trong `Info.plist` lớn hơn iOS máy; hoặc binary không phải `arm64`; hoặc app dùng API chỉ có trên iOS mới hơn. Kiểm tra mục 7 |
 | Trang trắng / "Không kết nối được" | Mất mạng, hoặc `site_url` sai/không có dấu `/` cuối. Mở Safari kiểm tra URL |
 | TrollStore báo lỗi khi cài | Cập nhật TrollStore bản mới; kiểm tra dung lượng trống; thử cài lại |
+| App dev (LAN) không tải được | Cùng Wi-Fi, PC không sleep, firewall mở cổng dev; lần đầu phải bấm **Allow** ở hộp thoại Local Network (Settings → Privacy → Local Network) |
 | Đổi icon/tên nhưng không thấy | Xoá app cũ rồi cài lại (bundle id đổi = app mới) |
 
 ---
@@ -110,7 +134,7 @@ app-ios/
 ├─ resources/
 │  ├─ icon-1024.png           # icon app
 │  └─ splash-2732x2732.png    # splash screen
-├─ scripts/patch-ios.mjs      # icon/splash, Info.plist, version, audio session
+├─ scripts/patch-ios.mjs      # icon/splash, plist, bundle id, version, native bridge
 └─ ios/                       # project Xcode (Capacitor sinh ra, target iOS 14)
 ```
 
@@ -121,11 +145,20 @@ Workflow: `.github/workflows/ios-ipa.yml`.
 ## 7. Kỹ thuật
 
 - `server.url` khiến app load site remote; `server.errorPath` hiện trang offline
-  khi mất mạng.
+  khi mất mạng. Trang offline tự thử lại (3s → 30s) và có nút mở bằng Safari.
+- `ios.contentInset: "never"` để WebView tràn viền như Safari — tránh cộng inset
+  2 lần (WebView + `env(safe-area-inset-*)`) gây hở khoảng trống dưới status bar.
 - `NSAllowsArbitraryLoadsInWebContent` cho phép media `http://` phát trong
-  WebView.
+  WebView; `NSLocalNetworkUsageDescription` để iOS hỏi quyền khi trỏ vào dev
+  server trong LAN.
 - `AVAudioSession` category `.playback` để phim vẫn có tiếng khi bật công tắc
   im lặng.
+- `NHBridgeViewController` (chèn trong `AppDelegate.swift`):
+  - `allowsPictureInPictureMediaPlayback` + AirPlay cho video
+  - tắt data detector (số điện thoại không thành link) và pinch zoom
+  - link `target="_blank"` (`http/https`) mở `SFSafariViewController` **trong
+    app**; scheme khác (`tg://`, `mailto:`…) vẫn để Capacitor mở app tương ứng.
+- `NHDevMode` (input `dev_mode`): xoá cache web mỗi lần mở, giữ cookie/localStorage.
 - IPA build với `CODE_SIGNING_ALLOWED=NO` (unsigned, arm64) — TrollStore ký khi
   cài.
 - Kiểm tra IPA sau khi build:

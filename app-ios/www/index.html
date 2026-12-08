@@ -12,6 +12,8 @@
         --card: #171a26;
         --muted: #9aa3b2;
         --accent: #f5b93b;
+        --ok: #3ddc84;
+        --err: #ff7a7a;
       }
       * { box-sizing: border-box; }
       html, body { height: 100%; margin: 0; }
@@ -48,8 +50,29 @@
         box-shadow: 0 10px 30px rgba(245, 166, 35, 0.28);
       }
       h1 { font-size: 19px; margin: 0 0 8px; }
-      p { margin: 0 0 20px; color: var(--muted); font-size: 14px; line-height: 1.5; }
-      button {
+      p { margin: 0 0 16px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+      .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        color: var(--muted);
+        background: rgba(255, 255, 255, 0.05);
+        border-radius: 999px;
+        padding: 7px 12px;
+        margin-bottom: 18px;
+      }
+      .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--muted);
+        transition: background 0.2s;
+      }
+      .dot.ok { background: var(--ok); }
+      .dot.err { background: var(--err); }
+      button, .button {
+        display: block;
         width: 100%;
         border: 0;
         border-radius: 12px;
@@ -59,25 +82,110 @@
         color: #1b1200;
         background: var(--accent);
         cursor: pointer;
+        text-decoration: none;
+        text-align: center;
+        font-family: inherit;
       }
-      button:active { filter: brightness(0.92); }
-      .hint { margin: 16px 0 0; font-size: 12px; color: #6c7484; }
+      button:active, .button:active { filter: brightness(0.92); }
+      .button.secondary {
+        margin-top: 10px;
+        color: #d7deea;
+        background: transparent;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+      }
+      .hint { margin: 16px 0 0; font-size: 11.5px; color: #6c7484; line-height: 1.5; }
     </style>
   </head>
   <body>
     <main class="card">
       <div class="logo">NP</div>
       <h1>Không kết nối được Nhót Phim</h1>
-      <p>Kiểm tra Wi-Fi / 4G rồi thử lại. Trang phim vẫn nằm trên máy chủ, app chỉ cần mạng để tải.</p>
-      <button type="button" onclick="retry()">Thử lại</button>
-      <p class="hint">Phiên bản vỏ app: chỉ cần cập nhật khi đổi icon/tên/tính năng native — phim mới và sửa lỗi web tự có.</p>
+      <p>Trang phim nằm trên máy chủ, app chỉ cần mạng để tải. App sẽ tự thử lại.</p>
+      <div class="status"><span class="dot" id="dot"></span><span id="status">Đang kiểm tra kết nối…</span></div>
+      <button type="button" id="retry">Thử lại ngay</button>
+      <a class="button secondary" id="safari" href="__SITE_URL__" rel="noopener">Mở bằng Safari</a>
+      <p class="hint" id="hint"></p>
     </main>
     <script>
-      // Giữ đồng bộ với capacitor.config.ts (server.url).
-      var SITE_URL = "https://vinh1712.github.io/nhotphim/";
-      function retry() {
-        location.replace(SITE_URL);
-      }
+      (function () {
+        var SITE_URL = "__SITE_URL__";
+        if (SITE_URL.indexOf("__SITE") === 0) {
+          SITE_URL = "https://vinh1712.github.io/nhotphim/";
+        }
+        var version = "__APP_VERSION__";
+        if (version.indexOf("__APP") === 0) version = "";
+
+        var hint = document.getElementById("hint");
+        hint.textContent =
+          (version ? "Vỏ app " + version + " · " : "") +
+          "Phim mới và sửa lỗi web tự cập nhật, không cần cài lại.";
+
+        var safari = document.getElementById("safari");
+        safari.setAttribute("href", SITE_URL);
+
+        var dot = document.getElementById("dot");
+        var statusEl = document.getElementById("status");
+        var attempt = 0;
+        var timer = null;
+        var busy = false;
+
+        function setStatus(text, tone) {
+          statusEl.textContent = text;
+          dot.className = "dot" + (tone ? " " + tone : "");
+        }
+
+        function go() {
+          setStatus("Đã kết nối — đang mở…", "ok");
+          if (timer) clearTimeout(timer);
+          location.replace(SITE_URL);
+        }
+
+        function schedule() {
+          if (timer) clearTimeout(timer);
+          attempt += 1;
+          var wait = Math.min(30000, 3000 * attempt);
+          setStatus(
+            navigator.onLine === false
+              ? "Mất mạng — sẽ thử lại khi có mạng"
+              : "Chưa vào được — thử lại sau " + Math.round(wait / 1000) + "s",
+            "err"
+          );
+          timer = setTimeout(check, wait);
+        }
+
+        function check() {
+          if (busy) return;
+          busy = true;
+          setStatus("Đang thử kết nối…");
+          fetch(SITE_URL, { method: "GET", mode: "no-cors", cache: "no-store" })
+            .then(function () {
+              go();
+            })
+            .catch(function () {
+              schedule();
+            })
+            .then(function () {
+              busy = false;
+            });
+        }
+
+        document.getElementById("retry").addEventListener("click", function () {
+          attempt = 0;
+          if (timer) clearTimeout(timer);
+          check();
+        });
+
+        window.addEventListener("online", function () {
+          attempt = 0;
+          check();
+        });
+        window.addEventListener("offline", function () {
+          setStatus("Mất mạng — đang chờ…", "err");
+        });
+
+        if (navigator.onLine === false) schedule();
+        else check();
+      })();
     </script>
   </body>
 </html>

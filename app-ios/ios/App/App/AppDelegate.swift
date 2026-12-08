@@ -1,5 +1,7 @@
 import UIKit
 import Capacitor
+import SafariServices
+import WebKit
 import AVFoundation
 
 @UIApplicationMain
@@ -9,6 +11,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Override point for customization after application launch.
+        // NHOTPHIM_DEV_CACHE: bản dev xoá cache (không xoá cookie/localStorage).
+        if Bundle.main.object(forInfoDictionaryKey: "NHDevMode") as? Bool == true {
+            URLCache.shared.removeAllCachedResponses()
+            let cacheTypes: Set<String> = [
+                WKWebsiteDataTypeDiskCache,
+                WKWebsiteDataTypeMemoryCache,
+                WKWebsiteDataTypeOfflineWebApplicationCache
+            ]
+            WKWebsiteDataStore.default().removeData(ofTypes: cacheTypes, modifiedSince: .distantPast) {}
+        }
         // NHOTPHIM_AUDIO_SESSION: phim vẫn có tiếng khi bật công tắc im lặng.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
         try? AVAudioSession.sharedInstance().setActive(true)
@@ -50,4 +62,79 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)
     }
 
+}
+
+
+// ---------------------------------------------------------------------------
+// NHOTPHIM_BRIDGE: tuỳ biến WebView của app.
+//  - PiP + airplay cho video, tắt data detector (số điện thoại thành link)
+//  - tắt pinch zoom ở tầng native
+//  - link target="_blank" mở SFSafariViewController trong app (giữ ngữ cảnh)
+// ---------------------------------------------------------------------------
+final class NHUIDelegateProxy: NSObject, WKUIDelegate {
+    weak var forward: WKUIDelegate?
+
+    override func responds(to aSelector: Selector!) -> Bool {
+        if super.responds(to: aSelector) { return true }
+        return forward?.responds(to: aSelector) ?? false
+    }
+
+    override func forwardingTarget(for aSelector: Selector!) -> Any? {
+        if let forward = forward, forward.responds(to: aSelector) { return forward }
+        return super.forwardingTarget(for: aSelector)
+    }
+
+    func webView(_ webView: WKWebView,
+                 createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        guard let url = navigationAction.request.url else { return nil }
+        let scheme = url.scheme?.lowercased() ?? ""
+        if (scheme == "http" || scheme == "https"),
+           let host = webView.window?.rootViewController {
+            var top = host
+            while let presented = top.presentedViewController { top = presented }
+            let safari = SFSafariViewController(url: url)
+            safari.preferredControlTintColor = UIColor(red: 0.96, green: 0.73, blue: 0.23, alpha: 1.0)
+            safari.dismissButtonStyle = .close
+            top.present(safari, animated: true)
+            return nil
+        }
+        // Scheme khác (tg://, mailto:, ...) → để Capacitor mở app tương ứng.
+        return forward?.webView?(webView, createWebViewWith: configuration, for: navigationAction, windowFeatures: windowFeatures)
+    }
+}
+
+class NHBridgeViewController: CAPBridgeViewController {
+    private var nhUIDelegate: NHUIDelegateProxy?
+
+    override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
+        let config = super.webViewConfiguration(for: instanceConfiguration)
+        config.allowsInlineMediaPlayback = true
+        config.allowsPictureInPictureMediaPlayback = true
+        config.allowsAirPlayForMediaPlayback = true
+        // Không tự biến số điện thoại / địa chỉ thành link bấm được.
+        config.dataDetectorTypes = []
+        return config
+    }
+
+    override func capacitorDidLoad() {
+        super.capacitorDidLoad()
+
+        // Tắt pinch zoom (site đã khoá user-scalable, đây là lớp thứ hai).
+        webView?.scrollView.pinchGestureRecognizer?.isEnabled = false
+
+        // Link ngoài mở trong app bằng Safari View Controller.
+        if let current = webView?.uiDelegate, !(current is NHUIDelegateProxy) {
+            let proxy = NHUIDelegateProxy()
+            proxy.forward = current
+            nhUIDelegate = proxy
+            webView?.uiDelegate = proxy
+        }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        view.window?.backgroundColor = UIColor(red: 0.0588, green: 0.0667, blue: 0.1019, alpha: 1.0)
+    }
 }

@@ -44,7 +44,7 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
-	<true/>
+	<false/>
 	<key>UIUserInterfaceStyle</key>
 	<string>Dark</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
@@ -54,5 +54,11 @@
 			<key>NSAllowsArbitraryLoadsInWebContent</key>
 			<true/>
 		</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Nhót Phim cần truy cập mạng nội bộ khi bạn trỏ app vào máy chủ phát triển.</string>
+	<key>UIStatusBarStyle</key>
+	<string>UIStatusBarStyleLightContent</string>
+	<key>NHDevMode</key>
+	<false/>
 </dict>
 </plist>
