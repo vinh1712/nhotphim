@@ -60,5 +60,7 @@
 	<string>UIStatusBarStyleLightContent</string>
 	<key>NHDevMode</key>
 	<false/>
+	<key>UIBackgroundModes</key>
+	<array><string>audio</string></array>
 </dict>
 </plist>

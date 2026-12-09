@@ -80,6 +80,13 @@ plist = setScalar(
 // Status bar sáng (giờ/pin trắng) trên nền tối, cố định theo plist.
 plist = setScalar(plist, "UIStatusBarStyle", "<string>UIStatusBarStyleLightContent</string>");
 plist = setScalar(plist, "UIViewControllerBasedStatusBarAppearance", "<false/>");
+// Bắt buộc để PiP (và tiếng) tiếp tục khi app ở background. Thiếu key này
+// iOS treo app ngay khi vuốt về Home → cửa sổ PiP hiện ra nhưng đứng hình.
+plist = setScalar(
+  plist,
+  "UIBackgroundModes",
+  "<array><string>audio</string></array>"
+);
 plist = setScalar(plist, "NHDevMode", DEV ? "<true/>" : "<false/>");
 
 write(plistPath, plist);

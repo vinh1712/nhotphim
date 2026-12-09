@@ -203,6 +203,9 @@ Workflow: `.github/workflows/ios-ipa.yml`.
   toàn bộ media (`pauseAllMediaPlayback` + JS) và tắt `AVAudioSession`.
 - IPA build với `CODE_SIGNING_ALLOWED=NO` (unsigned, arm64) — TrollStore ký khi
   cài.
+- `Info.plist` có `UIBackgroundModes = audio` (Background Modes → Audio, AirPlay,
+  Picture in Picture). Bắt buộc để iOS không treo app khi vuốt về Home, nhờ đó
+  PiP phát tiếp và nút phát/dừng trong PiP phản hồi ngay.
 - Kiểm tra IPA sau khi build:
 
   ```bash
