@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import QuartzCore
 import SafariServices
 import WebKit
 import AVFoundation
@@ -28,14 +29,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationWillResignActive(_ application: UIApplication) {
-        // NHOTPHIM_LIFECYCLE_RESIGN_BEGIN
-        (window?.rootViewController as? NHBridgeViewController)?.nhPauseMedia()
-        // NHOTPHIM_LIFECYCLE_RESIGN_END
         // Sent when the application is about to move from active to inactive state. This can occur for certain types of temporary interruptions (such as an incoming phone call or SMS message) or when the user quits the application and it begins the transition to the background state.
         // Use this method to pause ongoing tasks, disable timers, and invalidate graphics rendering callbacks. Games should use this method to pause the game.
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
+        // NHOTPHIM_LIFECYCLE_RESIGN_BEGIN
+        (window?.rootViewController as? NHBridgeViewController)?.nhPauseMedia()
+        // NHOTPHIM_LIFECYCLE_RESIGN_END
         // Use this method to release shared resources, save user data, invalidate timers, and store enough application state information to restore your application to its current state in case it is terminated later.
         // If your application supports background execution, this method is called instead of applicationWillTerminate: when the user quits.
     }
@@ -153,6 +154,11 @@ class NHBridgeViewController: CAPBridgeViewController {
     private var nhUIDelegate: NHUIDelegateProxy?
     private var nhNavDelegate: NHNavigationDelegateProxy?
     private let nhBackground = UIColor(red: 15.0 / 255.0, green: 17.0 / 255.0, blue: 26.0 / 255.0, alpha: 1.0)
+    // Cửa sổ fullscreen mà WebKit tạo riêng cho video. Ghi lại lúc nó hiện/biến
+    // mất để biết chắc lúc rời app có đang full màn hay không (iOS có thể đóng
+    // cửa sổ này ngay trước khi thu video sang PiP).
+    private var nhFSWindow: UIWindow?
+    private var nhFSGoneAt: CFTimeInterval = 0
 
     override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
         let config = super.webViewConfiguration(for: instanceConfiguration)
@@ -200,12 +206,29 @@ class NHBridgeViewController: CAPBridgeViewController {
             nhNavDelegate = proxy
             webView.navigationDelegate = proxy
         }
+
+        // WebKit tạo UIWindow riêng cho video full màn. Ghi mốc lúc cửa sổ đó
+        // hiện/biến mất — đây là tín hiệu native đúng thời điểm, không bị lệch
+        // như đọc trạng thái fullscreen lúc app đã bắt đầu vào background.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(nhFullscreenWindowDidShow(_:)),
+            name: UIWindow.didBecomeVisibleNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(nhFullscreenWindowDidHide(_:)),
+            name: UIWindow.didBecomeHiddenNotification,
+            object: nil
+        )
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         view.window?.backgroundColor = nhBackground
         nhApplySafeArea(nil)
+        nhInstallMediaTracker()
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -295,20 +318,52 @@ class NHBridgeViewController: CAPBridgeViewController {
         (function(){
           if(window.__nhMediaTrack)return true;
           window.__nhMediaTrack=true;
+          window.__nhFS=false;
           window.__nhFSAt=0;
           window.__nhFSEndAt=0;
           window.__nhPiPResume=null;
           window.__nhPiPResumeAt=0;
           var isV=function(el){return !!el&&el.tagName==='VIDEO';};
-          var markFS=function(e){
-            if(!isV(e.target))return;
-            if(e.type==='webkitbeginfullscreen')window.__nhFSAt=Date.now();
-            else window.__nhFSEndAt=Date.now();
+          var playBack=function(v){
+            if(!v||!v.paused||v.ended)return;
+            try{var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}
           };
-          document.addEventListener('webkitbeginfullscreen',markFS,true);
-          document.addEventListener('webkitendfullscreen',markFS,true);
-          document.addEventListener('enterpictureinpicture',function(){
+          // Chỉ xoá cờ "vừa full màn" khi chắc chắn đã về xem thường: trang
+          // đang hiện, không còn PiP, không còn video nào fullscreen.
+          var clearFSIfInline=function(){
+            setTimeout(function(){
+              try{
+                if(document.visibilityState!=='visible')return;
+                if(document.pictureInPictureElement)return;
+                var m=document.querySelectorAll('video');
+                for(var i=0;i<m.length;i++){if(m[i].webkitDisplayingFullscreen)return;}
+                window.__nhFS=false;
+              }catch(e){}
+            },700);
+          };
+          document.addEventListener('webkitbeginfullscreen',function(e){
+            if(!isV(e.target))return;
+            window.__nhFS=true;
+            window.__nhFSAt=Date.now();
+          },true);
+          document.addEventListener('webkitendfullscreen',function(e){
+            if(!isV(e.target))return;
+            window.__nhFSEndAt=Date.now();
+            // Khi rời app, sự kiện này cũng bắn ra (iOS thoát fullscreen để
+            // chuyển PiP). Lúc đó trang đã/đang ẩn nên KHÔNG xoá cờ.
+            if(document.visibilityState==='visible')clearFSIfInline();
+          },true);
+          document.addEventListener('enterpictureinpicture',function(e){
+            var v=e.target;
+            if(!isV(v))return;
             window.__nhPiPResume=null;
+            // Full màn → PiP: iOS có thể pause đúng lúc dựng cửa sổ nổi.
+            if(!window.__nhFS)return;
+            setTimeout(function(){
+              try{
+                if(document.pictureInPictureElement===v&&v.paused&&!v.ended)playBack(v);
+              }catch(e){}
+            },500);
           },true);
           var tryResume=function(){
             var v=window.__nhPiPResume;
@@ -318,7 +373,7 @@ class NHBridgeViewController: CAPBridgeViewController {
             var fresh=Date.now()-(window.__nhPiPResumeAt||0)<2000;
             window.__nhPiPResume=null;
             if(!fresh)return;
-            if(v.paused&&!v.ended){try{var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}
+            playBack(v);
           };
           document.addEventListener('leavepictureinpicture',function(e){
             var v=e.target;
@@ -329,7 +384,10 @@ class NHBridgeViewController: CAPBridgeViewController {
             setTimeout(tryResume,250);
           },true);
           document.addEventListener('visibilitychange',function(){
-            if(document.visibilityState==='visible')setTimeout(tryResume,300);
+            if(document.visibilityState==='visible'){
+              clearFSIfInline();
+              setTimeout(tryResume,300);
+            }
           });
           return true;
         })()
@@ -337,57 +395,92 @@ class NHBridgeViewController: CAPBridgeViewController {
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
-    /// Rời app: vừa xem full màn (kể cả iOS vừa thoát fullscreen để thu PiP)
-    /// hoặc đang PiP thì để iOS thu vào cửa sổ nổi, không pause. Còn lại
-    /// (đang tắt / xem thường) thì dừng hẳn.
-    func nhPauseMedia() {
-        guard let webView = webView else {
-            nhDeactivateAudio()
-            return
+    // MARK: - Fullscreen / rời app
+
+    /// Cửa sổ fullscreen của WebKit: UIWindow level thường, rootViewController
+    /// là UIViewController trần (không phải CAPBridgeViewController của app).
+    private func nhIsFullscreenUIWindow(_ window: UIWindow?) -> Bool {
+        guard let window = window, window !== view.window, !window.isHidden else { return false }
+        guard window.windowLevel == .normal else { return false }
+        guard let root = window.rootViewController else { return false }
+        if type(of: root) == UIViewController.self { return true }
+        return String(describing: type(of: root)).contains("FullScreen")
+    }
+
+    @objc private func nhFullscreenWindowDidShow(_ note: Notification) {
+        guard let window = note.object as? UIWindow, nhIsFullscreenUIWindow(window) else { return }
+        nhFSWindow = window
+    }
+
+    @objc private func nhFullscreenWindowDidHide(_ note: Notification) {
+        guard let window = note.object as? UIWindow else { return }
+        if nhFSWindow === window {
+            nhFSWindow = nil
+            nhFSGoneAt = CACurrentMediaTime()
         }
+    }
+
+    /// Đang full màn, hoặc vừa thoát fullscreen trong ~2 giây. iOS thoát
+    /// fullscreen để bàn giao video cho PiP ngay trước khi app vào background,
+    /// nên "vừa thoát" cũng phải coi là full màn.
+    private func nhIsFullscreenRecent() -> Bool {
+        if let window = nhFSWindow, !window.isHidden { return true }
+        if nhFSGoneAt > 0, CACurrentMediaTime() - nhFSGoneAt < 2.0 { return true }
+        if let webView = webView, let window = webView.window, window !== view.window { return true }
+        if let webView = webView {
+            if nhBool(webView, "_isInFullscreen") { return true }
+        }
+        if let scene = view.window?.windowScene {
+            for window in scene.windows where nhIsFullscreenUIWindow(window) { return true }
+        }
+        return false
+    }
+
+    /// Đọc cờ private của WKWebView (_isInFullscreen) nếu bản iOS này có.
+    private func nhBool(_ object: NSObject, _ key: String) -> Bool {
+        guard object.responds(to: NSSelectorFromString(key)) else { return false }
+        return (object.value(forKey: key) as? Bool) ?? false
+    }
+
+    /// Rời app (đã vào background): chỉ dừng khi đang xem thường.
+    /// - Đang full màn / vừa thoát fullscreen để chuyển PiP → không đụng gì.
+    /// - Xem thường → pause toàn bộ media (kể cả PiP iOS tự bật) để dừng hẳn.
+    func nhPauseMedia() {
+        guard let webView = webView else { return }
+        if nhIsFullscreenRecent() { return }
+
         let detect = """
         (function(){try{
-          if(document.pictureInPictureElement)return 'pip';
-          var m=document.querySelectorAll('video'),i,v;
+          if(window.__nhFS)return 'keep';
+          var m=document.querySelectorAll('video'),i,v,playing=false,fs=false;
           for(i=0;i<m.length;i++){v=m[i];
-            if(v.webkitDisplayingFullscreen&&!v.paused&&!v.ended)return 'fullscreen';
+            if(v.webkitDisplayingFullscreen)fs=true;
+            if(!v.paused&&!v.ended)playing=true;
           }
-          var now=Date.now(),fs=window.__nhFSAt||0,end=window.__nhFSEndAt||0;
-          if(fs&&(fs>=end||now-end<600)){
-            for(i=0;i<m.length;i++){v=m[i];
-              if(!v.paused&&!v.ended)return 'fullscreen';
-            }
-          }
-        }catch(e){}return 'inline';})()
+          if(fs)return 'keep';
+          var now=Date.now(),end=window.__nhFSEndAt||0;
+          if(window.__nhFSAt&&end&&now-end<1500)return 'keep';
+          if(playing||document.pictureInPictureElement)return 'inline';
+        }catch(e){return 'keep';}
+        return 'idle';})()
         """
-        webView.evaluateJavaScript(detect) { [weak self] result, _ in
-            guard let self = self else { return }
-            let mode = result as? String ?? "inline"
-            if mode == "fullscreen" || mode == "pip" {
-                // Giữ audio session để PiP/fullscreen tiếp tục có tiếng.
-                self.nhActivateAudio()
-                return
-            }
-            webView.evaluateJavaScript(
-                "(function(){var m=document.querySelectorAll('video,audio');for(var i=0;i<m.length;i++){try{m[i].pause()}catch(e){}}})()",
-                completionHandler: nil
-            )
+        let task = UIApplication.shared.beginBackgroundTask(withName: "nh-pause-media")
+        webView.evaluateJavaScript(detect) { [weak self] result, error in
+            defer { UIApplication.shared.endBackgroundTask(task) }
+            guard let self = self, error == nil else { return }
+            guard (result as? String) == "inline" else { return }
+            // Kiểm tra native lần cuối: iOS có thể vừa dựng cửa sổ PiP.
+            if self.nhIsFullscreenRecent() { return }
+            let pauseJs = """
+            (function(){try{
+              var m=document.querySelectorAll('video,audio');
+              for(var i=0;i<m.length;i++){try{m[i].pause()}catch(e){}}
+            }catch(e){}})()
+            """
+            webView.evaluateJavaScript(pauseJs, completionHandler: nil)
             if #available(iOS 15.0, *) {
-                webView.pauseAllMediaPlayback(completionHandler: { [weak self] in
-                    self?.nhDeactivateAudio()
-                })
-            } else {
-                self.nhDeactivateAudio()
+                webView.pauseAllMediaPlayback(completionHandler: nil)
             }
         }
-    }
-
-    func nhActivateAudio() {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
-        try? AVAudioSession.sharedInstance().setActive(true)
-    }
-
-    private func nhDeactivateAudio() {
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }
