@@ -26,9 +26,9 @@ const config: CapacitorConfig = {
     errorPath: "index.html",
   },
   ios: {
-    // Để WebView tràn viền như Safari; safe-area do CSS env() của site lo.
-    // "automatic" gây cộng inset 2 lần (WebView + env) → hở khoảng trống
-    // dưới status bar khi cuộn.
+    // WebView tràn viền; KHÔNG để WebKit tự cộng contentInset (bị hở khoảng
+    // trống khi kéo trang). App tự đệm safe-area bằng native trong
+    // scripts/patch-ios.mjs → NHBridgeViewController (khớp body + header).
     contentInset: "never",
     scrollEnabled: true,
     backgroundColor: "#0f111a",

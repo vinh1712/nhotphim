@@ -113,6 +113,35 @@ Lưu ý:
 
 ---
 
+## 4b. Đổi icon app (tự làm)
+
+Icon nằm ở **một file duy nhất**:
+
+```
+app-ios/resources/icon-1024.png
+```
+
+Cách đổi:
+
+1. Chuẩn bị ảnh **PNG vuông 1024×1024**, không nền trong suốt (iOS tự bo góc;
+   góc trong suốt sẽ bị đen).
+2. Ghi đè file trên (giữ đúng tên `icon-1024.png`).
+3. Commit + push → **Actions → Run workflow** → cài IPA mới bằng TrollStore.
+4. Cài **đè** lên app cũ (giữ nguyên bundle id) → vẫn giữ dữ liệu/đăng nhập.
+
+Lưu ý:
+
+- **Đừng sửa** file trong
+  `app-ios/ios/App/App/Assets.xcassets/AppIcon.appiconset/` — mỗi lần build
+  `scripts/patch-ios.mjs` sẽ chép đè từ `resources/icon-1024.png`.
+- Đổi icon **bắt buộc build lại IPA** (icon là phần native), khác với nội dung
+  phim/giao diện web.
+- iOS hay cache icon cũ: nếu vẫn thấy icon cũ thì xoá app rồi cài lại.
+- Muốn đổi ảnh màn hình chờ / màn load trong app: thay
+  `app-ios/resources/splash-2732x2732.png` (ảnh vuông, nền tối, logo ở giữa).
+
+---
+
 ## 5. Lỗi thường gặp
 
 | Hiện tượng | Nguyên nhân / cách xử lý |
@@ -146,19 +175,24 @@ Workflow: `.github/workflows/ios-ipa.yml`.
 
 - `server.url` khiến app load site remote; `server.errorPath` hiện trang offline
   khi mất mạng. Trang offline tự thử lại (3s → 30s) và có nút mở bằng Safari.
-- `ios.contentInset: "never"` để WebView tràn viền như Safari — tránh cộng inset
-  2 lần (WebView + `env(safe-area-inset-*)`) gây hở khoảng trống dưới status bar.
-- `NSAllowsArbitraryLoadsInWebContent` cho phép media `http://` phát trong
-  WebView; `NSLocalNetworkUsageDescription` để iOS hỏi quyền khi trỏ vào dev
-  server trong LAN.
-- `AVAudioSession` category `.playback` để phim vẫn có tiếng khi bật công tắc
-  im lặng.
+- `ios.contentInset: "never"` + `NHBridgeViewController` tự đệm safe-area:
+  WebKit không trả `env(safe-area-inset-*)` khi tắt contentInset, nên native
+  đọc `window.safeAreaInsets` rồi set `padding` cho `body` và `header.fixed`
+  (kèm `overflow-x: hidden`). Nhờ vậy header không bị tai thỏ che, xoay ngang
+  vẫn chừa hai bên, mà không hở khoảng trống khi kéo trang.
+- `NHNavigationDelegateProxy` đệm lại safe-area sau **mỗi lần tải trang** (site
+  dùng nhiều `<a>` tải lại cả trang), và bỏ màn load native khi trang bắt đầu vẽ.
 - `NHBridgeViewController` (chèn trong `AppDelegate.swift`):
-  - `allowsPictureInPictureMediaPlayback` + AirPlay cho video
-  - tắt data detector (số điện thoại không thành link) và pinch zoom
+  - màn load native: splash + spinner hiện ngay khi mở app tới khi trang vẽ
+    (đỡ cảm giác "đứng hình" lúc mạng chậm)
+  - tắt PiP (iOS tự đưa video vào PiP khi vuốt về home → phim vẫn phát, còn
+    tiếng khi quay lại); giữ AirPlay
+  - tắt data detector (số điện thoại không thành link), pinch zoom, kéo ngang
+    cả trang, vuốt back/forward
   - link `target="_blank"` (`http/https`) mở `SFSafariViewController` **trong
     app**; scheme khác (`tg://`, `mailto:`…) vẫn để Capacitor mở app tương ứng.
-- `NHDevMode` (input `dev_mode`): xoá cache web mỗi lần mở, giữ cookie/localStorage.
+- Khi app vào background: pause toàn bộ media (`pauseAllMediaPlayback` + JS) và
+  tắt `AVAudioSession`; quay lại bật lại session nhưng **không tự phát**.
 - IPA build với `CODE_SIGNING_ALLOWED=NO` (unsigned, arm64) — TrollStore ký khi
   cài.
 - Kiểm tra IPA sau khi build:
