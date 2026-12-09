@@ -225,15 +225,9 @@ delegate = injectInFunction(
 );
 // Không pause lần 2 ở applicationDidEnterBackground: lúc đó iOS có thể đang
 // chuyển video full màn sang PiP, pause thêm sẽ làm tắt luôn cửa sổ nổi.
-delegate = injectInFunction(
-  delegate,
-  "applicationDidBecomeActive",
-  `        // NHOTPHIM_LIFECYCLE_ACTIVE_BEGIN
-        (window?.rootViewController as? NHBridgeViewController)?.nhActivateAudio()
-        // NHOTPHIM_LIFECYCLE_ACTIVE_END
-`
-);
-ok("AppDelegate → pause khi rời app (trừ full màn/PiP), bật lại audio khi quay lại");
+// Cũng không đụng AVAudioSession ở didBecomeActive: setCategory/setActive lúc
+// quay lại từ PiP có thể làm dừng phim. WebKit tự bật lại session khi phát.
+ok("AppDelegate → pause khi rời app (trừ full màn/PiP)");
 
 // Gỡ bridge cũ (nếu có) rồi chèn lại bản mới — giữ file luôn idempotent.
 const BRIDGE_START =
@@ -510,10 +504,12 @@ class NHBridgeViewController: CAPBridgeViewController {
     private func nhHandleCommit() {
         // Trang bắt đầu vẽ: đệm safe-area trước khi người dùng thấy nội dung.
         nhApplySafeArea(nil)
+        nhInstallMediaTracker()
     }
 
     private func nhHandleFinish() {
         nhApplySafeArea(nil)
+        nhInstallMediaTracker()
     }
 
     private func nhHandleFail() {
@@ -567,10 +563,62 @@ class NHBridgeViewController: CAPBridgeViewController {
         return view.safeAreaInsets
     }
 
-    // MARK: - Audio
+    // MARK: - Media
 
-    /// Rời app: đang full màn + phát (hoặc đang PiP) thì để iOS thu vào cửa sổ
-    /// nổi và giữ tiếng; còn lại (đang tắt / xem thường) thì dừng hẳn.
+    /// Theo dõi full màn / PiP của <video> để lúc rời app biết có nên dừng hay
+    /// để iOS thu vào cửa sổ nổi. Listener gắn ở document (capture) nên video
+    /// được thêm sau (HLS) vẫn bắt được.
+    private func nhInstallMediaTracker() {
+        guard let webView = webView else { return }
+        let js = """
+        (function(){
+          if(window.__nhMediaTrack)return true;
+          window.__nhMediaTrack=true;
+          window.__nhFSAt=0;
+          window.__nhFSEndAt=0;
+          window.__nhPiPResume=null;
+          window.__nhPiPResumeAt=0;
+          var isV=function(el){return !!el&&el.tagName==='VIDEO';};
+          var markFS=function(e){
+            if(!isV(e.target))return;
+            if(e.type==='webkitbeginfullscreen')window.__nhFSAt=Date.now();
+            else window.__nhFSEndAt=Date.now();
+          };
+          document.addEventListener('webkitbeginfullscreen',markFS,true);
+          document.addEventListener('webkitendfullscreen',markFS,true);
+          document.addEventListener('enterpictureinpicture',function(){
+            window.__nhPiPResume=null;
+          },true);
+          var tryResume=function(){
+            var v=window.__nhPiPResume;
+            if(!v||document.visibilityState!=='visible')return;
+            // Chỉ tự phát lại khi vừa rời PiP trong ~2s (bấm "về app"),
+            // không phát lại nếu người dùng đóng PiP rồi mở app sau đó.
+            var fresh=Date.now()-(window.__nhPiPResumeAt||0)<2000;
+            window.__nhPiPResume=null;
+            if(!fresh)return;
+            if(v.paused&&!v.ended){try{var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}
+          };
+          document.addEventListener('leavepictureinpicture',function(e){
+            var v=e.target;
+            if(!isV(v)||v.paused||v.ended)return;
+            // Rời PiP bằng nút "về app": iOS đôi khi pause video → tự phát lại.
+            window.__nhPiPResume=v;
+            window.__nhPiPResumeAt=Date.now();
+            setTimeout(tryResume,250);
+          },true);
+          document.addEventListener('visibilitychange',function(){
+            if(document.visibilityState==='visible')setTimeout(tryResume,300);
+          });
+          return true;
+        })()
+        """
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    /// Rời app: vừa xem full màn (kể cả iOS vừa thoát fullscreen để thu PiP)
+    /// hoặc đang PiP thì để iOS thu vào cửa sổ nổi, không pause. Còn lại
+    /// (đang tắt / xem thường) thì dừng hẳn.
     func nhPauseMedia() {
         guard let webView = webView else {
             nhDeactivateAudio()
@@ -578,10 +626,16 @@ class NHBridgeViewController: CAPBridgeViewController {
         }
         let detect = """
         (function(){try{
-          if(document.pictureInPictureElement&&!document.pictureInPictureElement.paused)return 'pip';
-          var m=document.querySelectorAll('video');
-          for(var i=0;i<m.length;i++){var v=m[i];
+          if(document.pictureInPictureElement)return 'pip';
+          var m=document.querySelectorAll('video'),i,v;
+          for(i=0;i<m.length;i++){v=m[i];
             if(v.webkitDisplayingFullscreen&&!v.paused&&!v.ended)return 'fullscreen';
+          }
+          var now=Date.now(),fs=window.__nhFSAt||0,end=window.__nhFSEndAt||0;
+          if(fs&&(fs>=end||now-end<600)){
+            for(i=0;i<m.length;i++){v=m[i];
+              if(!v.paused&&!v.ended)return 'fullscreen';
+            }
           }
         }catch(e){}return 'inline';})()
         """

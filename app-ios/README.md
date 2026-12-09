@@ -187,15 +187,20 @@ Workflow: `.github/workflows/ios-ipa.yml`.
   - không chèn màn load native — app hiện thẳng màn load của web (tránh 2 màn
     load chồng nhau); nền WebView tối `#0f111a` nên không nháy trắng
   - PiP: đang **full màn + phát** mà vuốt về Home thì iOS thu phim vào cửa sổ
-    nổi; đang **tắt** hoặc **xem thường** thì dừng hẳn (không còn tiếng chạy
-    ngầm). PiP bấm tay trong player cũng được giữ.
+    nổi và **vẫn phát**. App theo dõi mốc full màn (`__nhFSAt`) nên không pause
+    nhầm lúc iOS vừa thoát fullscreen để chuyển sang PiP.
+  - rời PiP bằng nút "về app": nếu iOS pause video thì tự phát lại (chỉ khi vừa
+    rời PiP trong ~2 giây). Đóng PiP trên màn hình chính rồi mở app sau thì
+    **không** tự phát.
+  - đang **tắt** hoặc **xem thường** thì rời app là dừng hẳn.
+  - không đụng `AVAudioSession` khi quay lại app (set lại category/session lúc
+    đó có thể làm dừng phim đang PiP); WebKit tự bật session khi phát.
   - tắt data detector (số điện thoại không thành link), pinch zoom, kéo ngang
     cả trang, vuốt back/forward
   - link `target="_blank"` (`http/https`) mở `SFSafariViewController` **trong
     app**; scheme khác (`tg://`, `mailto:`…) vẫn để Capacitor mở app tương ứng.
 - Khi rời app (`applicationWillResignActive`): nếu không full màn/PiP thì pause
-  toàn bộ media (`pauseAllMediaPlayback` + JS) và tắt `AVAudioSession`; quay lại
-  bật lại session nhưng **không tự phát**.
+  toàn bộ media (`pauseAllMediaPlayback` + JS) và tắt `AVAudioSession`.
 - IPA build với `CODE_SIGNING_ALLOWED=NO` (unsigned, arm64) — TrollStore ký khi
   cài.
 - Kiểm tra IPA sau khi build:
