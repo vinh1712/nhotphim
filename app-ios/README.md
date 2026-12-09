@@ -36,13 +36,13 @@ Có thể up thẳng lên release để tải bằng điện thoại (mở link 
 trên iPhone là tải được):
 
 ```bash
-gh release upload tmp-ipa NhotPhim-unsigned.ipa#NhotPhim-1.0.5.ipa \
+gh release upload tmp-ipa NhotPhim-unsigned.ipa#NhotPhim-1.0.6.ipa \
   -R vinh1712/nhotphim-web --clobber
 ```
 
 Bản đã build & upload sẵn:
 
-<https://github.com/vinh1712/nhotphim-web/releases/download/tmp-ipa/NhotPhim-1.0.5.ipa>
+<https://github.com/vinh1712/nhotphim-web/releases/download/tmp-ipa/NhotPhim-1.0.6.ipa>
 
 ---
 
@@ -50,7 +50,7 @@ Bản đã build & upload sẵn:
 
 Link tải trực tiếp (mở bằng Safari trên iPhone):
 
-<https://github.com/vinh1712/nhotphim-web/releases/download/tmp-ipa/NhotPhim-1.0.5.ipa>
+<https://github.com/vinh1712/nhotphim-web/releases/download/tmp-ipa/NhotPhim-1.0.6.ipa>
 
 1. Tải file `.ipa` về máy (Safari/Files).
 2. Mở **TrollStore** → biểu tượng **+** (hoặc bấm vào file IPA trong Files →
