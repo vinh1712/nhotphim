@@ -137,8 +137,9 @@ Lưu ý:
 - Đổi icon **bắt buộc build lại IPA** (icon là phần native), khác với nội dung
   phim/giao diện web.
 - iOS hay cache icon cũ: nếu vẫn thấy icon cũ thì xoá app rồi cài lại.
-- Muốn đổi ảnh màn hình chờ / màn load trong app: thay
+- Muốn đổi ảnh hiện lúc mở app (launch screen): thay
   `app-ios/resources/splash-2732x2732.png` (ảnh vuông, nền tối, logo ở giữa).
+  Màn load sau đó là của web (`LoadingOverlay`), đổi trong code web.
 
 ---
 
@@ -181,18 +182,20 @@ Workflow: `.github/workflows/ios-ipa.yml`.
   (kèm `overflow-x: hidden`). Nhờ vậy header không bị tai thỏ che, xoay ngang
   vẫn chừa hai bên, mà không hở khoảng trống khi kéo trang.
 - `NHNavigationDelegateProxy` đệm lại safe-area sau **mỗi lần tải trang** (site
-  dùng nhiều `<a>` tải lại cả trang), và bỏ màn load native khi trang bắt đầu vẽ.
+  dùng nhiều `<a>` tải lại cả trang).
 - `NHBridgeViewController` (chèn trong `AppDelegate.swift`):
-  - màn load native: splash + spinner hiện ngay khi mở app tới khi trang vẽ
-    (đỡ cảm giác "đứng hình" lúc mạng chậm)
-  - tắt PiP (iOS tự đưa video vào PiP khi vuốt về home → phim vẫn phát, còn
-    tiếng khi quay lại); giữ AirPlay
+  - không chèn màn load native — app hiện thẳng màn load của web (tránh 2 màn
+    load chồng nhau); nền WebView tối `#0f111a` nên không nháy trắng
+  - PiP: đang **full màn + phát** mà vuốt về Home thì iOS thu phim vào cửa sổ
+    nổi; đang **tắt** hoặc **xem thường** thì dừng hẳn (không còn tiếng chạy
+    ngầm). PiP bấm tay trong player cũng được giữ.
   - tắt data detector (số điện thoại không thành link), pinch zoom, kéo ngang
     cả trang, vuốt back/forward
   - link `target="_blank"` (`http/https`) mở `SFSafariViewController` **trong
     app**; scheme khác (`tg://`, `mailto:`…) vẫn để Capacitor mở app tương ứng.
-- Khi app vào background: pause toàn bộ media (`pauseAllMediaPlayback` + JS) và
-  tắt `AVAudioSession`; quay lại bật lại session nhưng **không tự phát**.
+- Khi rời app (`applicationWillResignActive`): nếu không full màn/PiP thì pause
+  toàn bộ media (`pauseAllMediaPlayback` + JS) và tắt `AVAudioSession`; quay lại
+  bật lại session nhưng **không tự phát**.
 - IPA build với `CODE_SIGNING_ALLOWED=NO` (unsigned, arm64) — TrollStore ký khi
   cài.
 - Kiểm tra IPA sau khi build:

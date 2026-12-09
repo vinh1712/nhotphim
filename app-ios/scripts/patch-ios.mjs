@@ -223,14 +223,8 @@ delegate = injectInFunction(
         // NHOTPHIM_LIFECYCLE_RESIGN_END
 `
 );
-delegate = injectInFunction(
-  delegate,
-  "applicationDidEnterBackground",
-  `        // NHOTPHIM_LIFECYCLE_BACKGROUND_BEGIN
-        (window?.rootViewController as? NHBridgeViewController)?.nhPauseMedia()
-        // NHOTPHIM_LIFECYCLE_BACKGROUND_END
-`
-);
+// Không pause lần 2 ở applicationDidEnterBackground: lúc đó iOS có thể đang
+// chuyển video full màn sang PiP, pause thêm sẽ làm tắt luôn cửa sổ nổi.
 delegate = injectInFunction(
   delegate,
   "applicationDidBecomeActive",
@@ -239,7 +233,7 @@ delegate = injectInFunction(
         // NHOTPHIM_LIFECYCLE_ACTIVE_END
 `
 );
-ok("AppDelegate → pause media khi rời app, bật lại audio khi quay lại");
+ok("AppDelegate → pause khi rời app (trừ full màn/PiP), bật lại audio khi quay lại");
 
 // Gỡ bridge cũ (nếu có) rồi chèn lại bản mới — giữ file luôn idempotent.
 const BRIDGE_START =
@@ -364,10 +358,10 @@ function bridgeBlock() {
 //  - safe-area shim: contentInset "never" làm WebView không tự chừa tai thỏ,
 //    nên đệm body/header bằng safeAreaInsets native (giống Safari)
 //  - chặn kéo ngang cả trang, tắt pinch zoom
-//  - tắt PiP (tránh video tự phát khi vuốt thoát app), giữ AirPlay
+//  - PiP: full màn + đang phát → thu vào cửa sổ nổi khi rời app; xem thường
+//    hoặc đang tắt → dừng hẳn (giữ AirPlay)
 //  - link target="_blank" mở SFSafariViewController trong app
-//  - màn load native (splash + spinner) tới khi trang bắt đầu vẽ
-//  - dừng phát + tắt audio session khi app vào background
+//  - màn load do web tự lo (không chèn màn load native)
 // ---------------------------------------------------------------------------
 final class NHUIDelegateProxy: NSObject, WKUIDelegate {
     weak var forward: WKUIDelegate?
@@ -443,15 +437,14 @@ final class NHNavigationDelegateProxy: NSObject, WKNavigationDelegate {
 class NHBridgeViewController: CAPBridgeViewController {
     private var nhUIDelegate: NHUIDelegateProxy?
     private var nhNavDelegate: NHNavigationDelegateProxy?
-    private var nhLoadingView: UIView?
     private let nhBackground = UIColor(red: 15.0 / 255.0, green: 17.0 / 255.0, blue: 26.0 / 255.0, alpha: 1.0)
 
     override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
         let config = super.webViewConfiguration(for: instanceConfiguration)
         config.allowsInlineMediaPlayback = true
-        // Tắt PiP: iOS tự đưa video vào PiP khi vuốt về home → phim vẫn phát,
-        // còn tiếng khi quay lại. AirPlay vẫn giữ.
-        config.allowsPictureInPictureMediaPlayback = false
+        // Cho phép PiP: khi đang xem full màn mà rời app, iOS thu phim vào cửa sổ
+        // nổi. (Xem thường thì app tự pause — xem nhPauseMedia.)
+        config.allowsPictureInPictureMediaPlayback = true
         config.allowsAirPlayForMediaPlayback = true
         // Không tự biến số điện thoại / địa chỉ thành link bấm được.
         config.dataDetectorTypes = []
@@ -473,8 +466,6 @@ class NHBridgeViewController: CAPBridgeViewController {
         webView.isOpaque = false
         webView.backgroundColor = nhBackground
         webView.scrollView.backgroundColor = nhBackground
-
-        nhShowLoading()
 
         // Link ngoài mở trong app bằng Safari View Controller.
         if let current = webView.uiDelegate, !(current is NHUIDelegateProxy) {
@@ -517,22 +508,18 @@ class NHBridgeViewController: CAPBridgeViewController {
     // MARK: - Điều hướng
 
     private func nhHandleCommit() {
-        // Trang bắt đầu vẽ: đệm safe-area trước khi bỏ màn load.
-        nhApplySafeArea { [weak self] ok in
-            if ok { self?.nhHideLoading() }
-        }
+        // Trang bắt đầu vẽ: đệm safe-area trước khi người dùng thấy nội dung.
+        nhApplySafeArea(nil)
     }
 
     private func nhHandleFinish() {
-        nhApplySafeArea { [weak self] _ in
-            self?.nhHideLoading()
-        }
+        nhApplySafeArea(nil)
     }
 
     private func nhHandleFail() {
-        // Capacitor sẽ tự mở trang offline; nếu không, vẫn bỏ màn load.
+        // Capacitor sẽ tự mở trang offline; chỉ cần đệm lại safe-area.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            self?.nhHideLoading()
+            self?.nhApplySafeArea(nil)
         }
     }
 
@@ -580,68 +567,43 @@ class NHBridgeViewController: CAPBridgeViewController {
         return view.safeAreaInsets
     }
 
-    // MARK: - Màn load native
-
-    private func nhShowLoading() {
-        guard nhLoadingView == nil else { return }
-
-        let container = UIView()
-        container.translatesAutoresizingMaskIntoConstraints = false
-        container.backgroundColor = nhBackground
-
-        let image = UIImageView(image: UIImage(named: "Splash"))
-        image.contentMode = .scaleAspectFit
-        image.translatesAutoresizingMaskIntoConstraints = false
-
-        let spinner = UIActivityIndicatorView(style: .medium)
-        spinner.color = UIColor(white: 1.0, alpha: 0.55)
-        spinner.hidesWhenStopped = false
-        spinner.startAnimating()
-        spinner.translatesAutoresizingMaskIntoConstraints = false
-
-        container.addSubview(image)
-        container.addSubview(spinner)
-        view.addSubview(container)
-
-        NSLayoutConstraint.activate([
-            container.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            container.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            container.topAnchor.constraint(equalTo: view.topAnchor),
-            container.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            image.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            image.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            image.topAnchor.constraint(equalTo: container.topAnchor),
-            image.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            spinner.centerXAnchor.constraint(equalTo: container.centerXAnchor),
-            spinner.bottomAnchor.constraint(equalTo: container.safeAreaLayoutGuide.bottomAnchor, constant: -28)
-        ])
-        nhLoadingView = container
-    }
-
-    private func nhHideLoading() {
-        guard let container = nhLoadingView else { return }
-        nhLoadingView = nil
-        UIView.animate(withDuration: 0.25, animations: {
-            container.alpha = 0.0
-        }, completion: { _ in
-            container.removeFromSuperview()
-        })
-    }
-
     // MARK: - Audio
 
-    /// Dừng mọi media khi rời app (vuốt về home, khóa máy, cuộc gọi...).
+    /// Rời app: đang full màn + phát (hoặc đang PiP) thì để iOS thu vào cửa sổ
+    /// nổi và giữ tiếng; còn lại (đang tắt / xem thường) thì dừng hẳn.
     func nhPauseMedia() {
-        webView?.evaluateJavaScript(
-            "(function(){var m=document.querySelectorAll('video,audio');for(var i=0;i<m.length;i++){try{m[i].pause()}catch(e){}}})()",
-            completionHandler: nil
-        )
-        if #available(iOS 15.0, *) {
-            webView?.pauseAllMediaPlayback(completionHandler: { [weak self] in
-                self?.nhDeactivateAudio()
-            })
-        } else {
+        guard let webView = webView else {
             nhDeactivateAudio()
+            return
+        }
+        let detect = """
+        (function(){try{
+          if(document.pictureInPictureElement&&!document.pictureInPictureElement.paused)return 'pip';
+          var m=document.querySelectorAll('video');
+          for(var i=0;i<m.length;i++){var v=m[i];
+            if(v.webkitDisplayingFullscreen&&!v.paused&&!v.ended)return 'fullscreen';
+          }
+        }catch(e){}return 'inline';})()
+        """
+        webView.evaluateJavaScript(detect) { [weak self] result, _ in
+            guard let self = self else { return }
+            let mode = result as? String ?? "inline"
+            if mode == "fullscreen" || mode == "pip" {
+                // Giữ audio session để PiP/fullscreen tiếp tục có tiếng.
+                self.nhActivateAudio()
+                return
+            }
+            webView.evaluateJavaScript(
+                "(function(){var m=document.querySelectorAll('video,audio');for(var i=0;i<m.length;i++){try{m[i].pause()}catch(e){}}})()",
+                completionHandler: nil
+            )
+            if #available(iOS 15.0, *) {
+                webView.pauseAllMediaPlayback(completionHandler: { [weak self] in
+                    self?.nhDeactivateAudio()
+                })
+            } else {
+                self.nhDeactivateAudio()
+            }
         }
     }
 
