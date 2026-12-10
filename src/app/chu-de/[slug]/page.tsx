@@ -14,6 +14,7 @@ import {
 } from "@/components/sites/chophim/movie-filter";
 import type { MovieDetail } from "@/components/sites/chophim/detail-types";
 import { homeData } from "@/data";
+import { pageMetadata } from "@/lib/site-meta";
 
 type TopicFull = {
   slug: string;
@@ -44,10 +45,11 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   const { slug } = await params;
   const topic = findTopic(slug);
   if (!topic) return {};
-  return {
-    title: `${topic.title}`,
+  return pageMetadata({
+    title: topic.title,
     description: topic.description,
-  };
+    path: `/chu-de/${slug}/`,
+  });
 }
 
 /** Bộ lọc cố định của chủ đề — truyền vào CategoryPage giống prop lockedFilters của source. */

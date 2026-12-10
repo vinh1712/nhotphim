@@ -3,6 +3,14 @@ import "./globals.css";
 import { LoadingOverlay } from "@/components/sites/chophim/LoadingOverlay";
 import { LiveDataProvider } from "@/lib/live-data";
 import { SKIP_OVERLAY_KEY } from "@/lib/overlay";
+import {
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_OG_IMAGE,
+  SITE_OG_IMAGE_ALT,
+  SITE_TAGLINE,
+  SITE_URL,
+} from "@/lib/site-meta";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -14,18 +22,34 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  // Để Next dựng được URL tuyệt đối cho og:image/canonical (site chạy dưới /nhotphim).
+  metadataBase: new URL(`${SITE_URL}/`),
   title: {
-    default: "Nhót Phim - Phim hay chín hết cả mùa",
-    template: "%s | Nhót Phim - Phim hay chín hết cả mùa",
+    default: `${SITE_NAME} - ${SITE_TAGLINE}`,
+    template: `%s | ${SITE_NAME} - ${SITE_TAGLINE}`,
   },
-  applicationName: "Nhót Phim",
+  applicationName: SITE_NAME,
   appleWebApp: {
-    title: "Nhót Phim",
+    title: SITE_NAME,
     capable: true,
     statusBarStyle: "black-translucent",
   },
-  description:
-    "Nhót Phim - Phim hay chín hết cả mùa. Trang xem phim online chất lượng cao miễn phí Vietsub, thuyết minh, lồng tiếng full HD.",
+  description: SITE_DESCRIPTION,
+  // Mặc định cho mọi trang; trang phim/category ghi đè bằng site-meta.
+  openGraph: {
+    type: "website",
+    siteName: SITE_NAME,
+    locale: "vi_VN",
+    title: `${SITE_NAME} - ${SITE_TAGLINE}`,
+    description: SITE_DESCRIPTION,
+    images: [{ url: SITE_OG_IMAGE, width: 1200, height: 630, alt: SITE_OG_IMAGE_ALT }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${SITE_NAME} - ${SITE_TAGLINE}`,
+    description: SITE_DESCRIPTION,
+    images: [{ url: SITE_OG_IMAGE, alt: SITE_OG_IMAGE_ALT }],
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
