@@ -4,7 +4,6 @@ import { notFound } from "next/navigation";
 import { renderCategory } from "@/components/sites/chophim/category-route";
 import { resolveGenreSlug } from "@/components/sites/chophim/movie-filter";
 import { taxonomiesData } from "@/data";
-import { pageMetadata } from "@/lib/site-meta";
 
 type Taxonomy = { type: string; slug: string; name: string };
 const taxonomies = taxonomiesData as unknown as Taxonomy[];
@@ -33,11 +32,10 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   const { slug } = await params;
   const cat = findCategory(slug);
   if (!cat) return {};
-  return pageMetadata({
-    title: cat.name,
-    description: `Xem phim ${cat.name} online miễn phí Vietsub full HD tại Nhót Phim.`,
-    path: `/the-loai/${cat.slug}/`,
-  });
+  return {
+    title: `${cat.name}`,
+    description: `Xem phim ${cat.name} online miễn phí Vietsub full HD tại NhótPhim.`,
+  };
 }
 
 export default async function TheLoaiPage({ params }: { params: Promise<Params> }) {

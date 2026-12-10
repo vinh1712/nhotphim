@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { LiveRoute } from "@/components/sites/chophim/LiveRoute";
 import type { MovieDetail, Suggestion } from "@/components/sites/chophim/detail-types";
 import { commentsData, moviesData } from "@/data";
-import { movieMetadata } from "@/lib/site-meta";
 
 const movies = moviesData as unknown as Record<string, MovieDetail>;
 const comments = commentsData as unknown as Record<string, import("@/components/sites/chophim/detail-types").DetailComment[]>;
@@ -20,7 +19,11 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   const { slug } = await params;
   const movie = movies[slug];
   if (!movie) return {};
-  return movieMetadata(movie);
+  const parts = [movie.title, movie.origin ? `(${movie.origin})` : null, movie.year ? `- ${movie.year}` : null].filter(Boolean);
+  return {
+    title: `${parts.join(" ")}`,
+    description: movie.description || `Xem phim ${movie.title} online miễn phí tại NhótPhim.`,
+  };
 }
 
 /** Phim đề xuất: cùng thể loại, ưu tiên phim điểm cao / mới thêm */

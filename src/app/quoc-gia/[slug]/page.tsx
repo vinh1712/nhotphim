@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { renderCategory } from "@/components/sites/chophim/category-route";
 import { taxonomiesData } from "@/data";
-import { pageMetadata } from "@/lib/site-meta";
 
 type Taxonomy = { type: string; slug: string; name: string };
 const taxonomies = taxonomiesData as unknown as Taxonomy[];
@@ -45,11 +44,10 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   const { slug } = await params;
   const name = countryName(slug);
   if (!name) return {};
-  return pageMetadata({
+  return {
     title: `Phim ${name}`,
-    description: `Xem phim ${name} online miễn phí Vietsub full HD tại Nhót Phim.`,
-    path: `/quoc-gia/${slug}/`,
-  });
+    description: `Xem phim ${name} online miễn phí Vietsub full HD tại NhótPhim.`,
+  };
 }
 
 export default async function QuocGiaPage({ params }: { params: Promise<Params> }) {
