@@ -574,6 +574,33 @@ function buildComments(rows: Row[], db: Record<string, MovieDetail>): Record<str
   return bySlug;
 }
 
+/** Danh sách phim chỉ select cột nhẹ nên KHÔNG có logo/description; 2 field này
+ *  thường được bù từ bản tĩnh movies.json. Phim mới thêm sau lần sync:data gần
+ *  nhất không có fallback nên hero bị mất logo + mô tả. Hero là nơi duy nhất
+ *  dùng 2 field đó, nên chỉ tải thêm cho đúng các phim đang nằm trong hero. */
+async function enrichHeroFields(
+  db: Record<string, MovieDetail>,
+  heroIds: Array<string | number>
+): Promise<void> {
+  const byId = new Map<string, MovieDetail>();
+  for (const m of Object.values(db)) if (m.id != null) byId.set(String(m.id), m);
+  const need = heroIds
+    .map((id) => byId.get(String(id)))
+    .filter((m): m is MovieDetail => !!m && (!m.logo || !m.description));
+  if (!need.length) return;
+  const rows = await sbTable<Row>("movies", "id,logo,description", {
+    id: `in.(${need.map((m) => m.id).join(",")})`,
+  });
+  for (const r of rows) {
+    const m = byId.get(String(r.id));
+    if (!m) continue;
+    // Có row lưu logo base64 ~367 KB — không kéo vào trang chủ.
+    const logo = typeof r.logo === "string" && !r.logo.startsWith("data:") ? r.logo : "";
+    if (!m.logo && logo) m.logo = logo;
+    if (!m.description && typeof r.description === "string") m.description = r.description;
+  }
+}
+
 function buildHome(
   tpl: HomeData,
   db: Record<string, MovieDetail>,
@@ -1003,6 +1030,8 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
         ctxRef.current = ctx;
         const normalize = makeNormalizer(ctx);
         const db = buildMovieDb(rows, normalize);
+        // Chỉ bù logo/description cho phim hero thiếu fallback tĩnh (phim mới).
+        await enrichHeroFields(db, heroIds).catch(() => {});
         const comments = commentRows.length
           ? buildComments(commentRows, db)
           : staticState().comments;
