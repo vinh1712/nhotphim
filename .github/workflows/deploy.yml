@@ -4,8 +4,11 @@ on:
   push:
     branches:
       - main
-  # Admin ghi thẳng Supabase; web đọc realtime ở client nên không cần chạy định kỳ.
-  # Chỉ deploy lại khi có thay đổi code ở repo này.
+  # Trang chi tiết + thẻ OG của link chia sẻ được sinh lúc build từ src/data.
+  # Auto-sync (repo nhotphim-sync) chạy phút 7/22/37/52 và ghi phim mới vào
+  # Supabase, nên dựng lại site sau 3 phút để phim mới có trang + ảnh preview.
+  schedule:
+    - cron: "10,25,40,55 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -36,6 +39,13 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # Kéo phim mới từ Supabase về src/data trước khi build để trang chi tiết
+      # và thẻ OG (ảnh + tên phim khi chia sẻ link) tự có cho phim vừa thêm.
+      # Supabase lỗi tạm thời thì vẫn build bằng dữ liệu cũ.
+      - name: Sync data from Supabase
+        run: npm run sync:data
+        continue-on-error: true
 
       - name: Build with Next.js
         run: npm run build
