@@ -72,7 +72,11 @@ type LiveContextValue = LiveState & {
   loadDetail: (id: number | string) => Promise<MovieDetail | null>;
 };
 
-const CACHE_KEY = "nhotphim:live:v3";
+/** v4: chuyển cache từ sessionStorage sang localStorage.
+ *  Danh sách phim ~1,13 MB; sessionStorage bị xoá mỗi khi mở tab/app mới nên
+ *  mỗi lần mở lại là một lần tải Supabase. localStorage chỉ tải lại khi cờ
+ *  site_version đổi (hoặc quá CACHE_TTL_MS khi chưa cài trigger). */
+const CACHE_KEY = "nhotphim:live:v4";
 /** Cờ thay đổi do trigger Supabase cập nhật. Chỉ đọc/localStorage, ~250B/request. */
 const VERSION_KEY = "nhotphim:site:version";
 /** Chỉ dùng khi trigger site_version chưa có: fallback cache 10 phút. */
@@ -916,7 +920,9 @@ const LiveContext = createContext<LiveContextValue>({
 function readCache(): LiveState | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.sessionStorage.getItem(CACHE_KEY);
+    // localStorage: giữ cache qua lần mở tab/app sau (sessionStorage thì không).
+    // Trình duyệt/WebView chặn storage hoặc hết quota -> tự rơi về fetch thường.
+    const raw = window.localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
     const value = JSON.parse(raw) as Partial<LiveState>;
     if (!value || !value.movies || !value.home?.sections?.length) return null;
@@ -1052,7 +1058,7 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
         setState(next);
         if (serverVersion) writeSiteVersion(serverVersion);
         try {
-          window.sessionStorage.setItem(CACHE_KEY, JSON.stringify(next));
+          window.localStorage.setItem(CACHE_KEY, JSON.stringify(next));
         } catch {
           /* private mode / quota — bỏ qua */
         }

@@ -29,11 +29,16 @@ function logoBoxStyle(slide: Slide) {
 function HeroSlide({
   slide,
   active,
+  shouldLoad,
   favorite,
   onFavorite,
 }: {
   slide: Slide;
   active: boolean;
+  /** Chỉ render <img> cho slide đang xem + slide kế/trước: các slide khác giữ
+   *  khung nền tối. Trước đây mọi slide đều gắn src nên mở trang chủ là tải
+   *  cùng lúc toàn bộ backdrop (có file 1,7 MB) -> tốn egress Supabase. */
+  shouldLoad: boolean;
   favorite: boolean;
   onFavorite: (slide: Slide) => void;
 }) {
@@ -50,14 +55,20 @@ function HeroSlide({
     >
       <div className="relative h-full w-full">
         <div className="absolute inset-0">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            alt={slide.title}
-            className="object-cover object-top"
-            style={fillStyle}
-            src={slide.backdrop}
-            draggable={false}
-          />
+          {shouldLoad ? (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              alt={slide.title}
+              className="object-cover object-top"
+              style={fillStyle}
+              src={slide.backdrop}
+              loading={active ? "eager" : "lazy"}
+              decoding="async"
+              draggable={false}
+            />
+          ) : (
+            <div className="bg-[#0f1115]" style={fillStyle} aria-hidden />
+          )}
           <div className="pointer-events-none absolute inset-0 hidden opacity-30 md:block" style={DOT_STYLE} />
           <div className="pointer-events-none absolute inset-0 md:hidden" style={{ background: MOBILE_GRADIENT }} />
           <div className="pointer-events-none absolute inset-0 hidden md:block" style={{ background: DESKTOP_GRADIENT }} />
@@ -236,10 +247,13 @@ function ThumbRow({
             }`}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
+            {/* Ưu tiên poster (CDN nguồn, ~50–100 KB). `thumbs` chính là backdrop
+                full-size trong Storage nên dùng nó cho từng thumb là tải lại
+                nhiều file 0,3–1,7 MB chỉ để hiện ảnh 40–85px. */}
             <img
               alt={s.title}
               className="h-full w-full rounded-full object-cover md:rounded-lg"
-              src={thumbs[i] || s.backdrop}
+              src={s.poster || thumbs[i] || s.backdrop}
               loading="lazy"
               decoding="async"
               draggable={false}
@@ -460,6 +474,7 @@ export function Hero() {
                 key={s.slug}
                 slide={s}
                 active={i === active}
+                shouldLoad={i === active || i === (active + 1) % n || i === (active - 1 + n) % n}
                 favorite={favoriteSlugs.includes(s.slug)}
                 onFavorite={toggleFavorite}
               />
