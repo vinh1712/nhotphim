@@ -37,7 +37,8 @@ function HeroSlide({
   active: boolean;
   /** Chỉ render <img> cho slide đang xem + slide kế/trước: các slide khác giữ
    *  khung nền tối. Trước đây mọi slide đều gắn src nên mở trang chủ là tải
-   *  cùng lúc toàn bộ backdrop (có file 1,7 MB) -> tốn egress Supabase. */
+   *  cùng lúc toàn bộ backdrop (có file 1,7 MB) -> tốn egress Supabase.
+   *  Logo cũng chỉ tải theo slide kề để khỏi tải trước 12 file logo. */
   shouldLoad: boolean;
   favorite: boolean;
   onFavorite: (slide: Slide) => void;
@@ -83,7 +84,7 @@ function HeroSlide({
             <div className="relative top-0 mx-auto flex max-w-xl flex-col items-center text-center md:mx-0 md:max-w-[50vw] md:items-start md:text-left lg:max-w-2xl">
               <div className="mb-1 md:mb-4 lg:mb-6">
                 <h2 className="text-lg font-bold text-white drop-shadow-md md:hidden">{slide.title}</h2>
-                {slide.logo ? (
+                {slide.logo && shouldLoad ? (
                   // Source bọc logo trong 1 div có clamp(width,height), còn img là w-full h-full object-contain.
                   // Giữ đúng cấu trúc đó để logo không bị co giãn lệch giữa các slide.
                   <div className="hidden md:block" style={logoBoxStyle(slide)}>

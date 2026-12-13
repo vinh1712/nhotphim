@@ -11,17 +11,26 @@ type ASlide = HomeData["anime"]["slides"][number];
 
 const stripTags = (html: string) => html.replace(/<[^>]*>/g, "").trim();
 
+/** Khoảng cách vòng tròn giữa 2 index slide (0..n/2). */
+const ringDistance = (i: number, active: number, n: number) => {
+  const d = Math.abs(i - active);
+  return Math.min(d, n - d);
+};
+
 /* ------------------------------------------------------------------ */
 /* Slide bản desktop                                                   */
 /* ------------------------------------------------------------------ */
 function DeskSlide({
   s,
   active,
+  near,
   favorite,
   onFavorite,
 }: {
   s: ASlide;
   active: boolean;
+  /** Slide đang hiện hoặc kề nó: chỉ các slide này mới tải ảnh. */
+  near: boolean;
   favorite: boolean;
   onFavorite: (s: ASlide) => void;
 }) {
@@ -32,14 +41,18 @@ function DeskSlide({
         <div className="relative w-full aspect-video lg:aspect-[2.5/1] bg-[#12121a]">
           <div className="absolute inset-0 w-[30%] bg-[#171a26] pointer-events-none" />
           <div className="absolute inset-0 left-[30%]">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              alt={s.title}
-              decoding="async"
-              className="object-cover object-top"
-              style={fillStyle}
-              src={s.backdrop}
-            />
+            {/* Chỉ tải backdrop của slide active/kề; slide khác opacity 0. */}
+            {near ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                alt={s.title}
+                decoding="async"
+                loading="lazy"
+                className="object-cover object-top"
+                style={fillStyle}
+                src={s.backdrop}
+              />
+            ) : null}
           </div>
           <div className="absolute inset-0 pointer-events-none opacity-30 anime-dot-overlay" />
           <div className="absolute inset-0 pointer-events-none anime-left-gradient" />
@@ -141,21 +154,27 @@ function DeskSlide({
 /* ------------------------------------------------------------------ */
 /* Slide bản mobile                                                    */
 /* ------------------------------------------------------------------ */
-function MobSlide({ s, active }: { s: ASlide; active: boolean }) {
+function MobSlide({ s, active, near }: { s: ASlide; active: boolean; near: boolean }) {
   const desc = stripTags(s.content);
   return (
     <div className="w-full relative" style={{ transitionDuration: "700ms" }}>
       <div className={`w-full relative ${active ? "" : "pointer-events-none"}`}>
         <div className="bg-[#171a26] flex flex-col w-full relative">
           <div className="relative w-full aspect-[16/10] overflow-hidden">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              alt={s.title}
-              decoding="async"
-              className="object-cover object-top"
-              style={fillStyle}
-              src={s.backdrop}
-            />
+            {/* Chỉ tải backdrop của slide active/kề; slide khác opacity 0.
+                loading="lazy" để bản desktop ẩn (md:hidden) không tải trên desktop
+                và ngược lại. */}
+            {near ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                alt={s.title}
+                decoding="async"
+                loading="lazy"
+                className="object-cover object-top"
+                style={fillStyle}
+                src={s.backdrop}
+              />
+            ) : null}
             <div className="absolute bottom-0 left-0 right-0 h-32 pointer-events-none z-20 anime-mobile-gradient" />
           </div>
           <div className="px-5 pb-5 -mt-14 relative z-20 w-full">
@@ -424,11 +443,11 @@ export function AnimeSection() {
                   Xếp chồng bằng gridArea 1/1 để wrapper không bị collapse như bản trước.
                   Không dùng transition-opacity: transition bị kẹt ở opacity cũ khi cuộn tới
                   section cuối trang, làm slide desktop không đổi dù đã vuốt/chạm. */}
-              <div className="swiper-wrapper relative grid w-full" style={{ cursor: "grab" }}>
+              <div className="swiper-wrapper relative grid grid-cols-1 w-full" style={{ cursor: "grab" }}>
                 {slides.map((s, i) => (
                   <div
                     key={s.slug}
-                    className="swiper-slide relative w-full"
+                    className="swiper-slide relative w-full min-w-0"
                     style={{
                       gridArea: "1 / 1",
                       opacity: i === active ? 1 : 0,
@@ -439,6 +458,7 @@ export function AnimeSection() {
                     <DeskSlide
                       s={s}
                       active={i === active}
+                      near={ringDistance(i, active, n) <= 1}
                       favorite={favoriteSlugs.includes(s.slug)}
                       onFavorite={toggleFavorite}
                     />
@@ -451,11 +471,11 @@ export function AnimeSection() {
           {/* mobile */}
           <div className="md:hidden w-full rounded-[20px] overflow-hidden anime-banner-wrap-mobile">
             <div className="swiper w-full">
-              <div className="swiper-wrapper relative grid w-full">
+              <div className="swiper-wrapper relative grid grid-cols-1 w-full">
                 {slides.map((s, i) => (
                   <div
                     key={s.slug}
-                    className="swiper-slide relative w-full"
+                    className="swiper-slide relative w-full min-w-0"
                     style={{
                       gridArea: "1 / 1",
                       opacity: i === active ? 1 : 0,
@@ -463,7 +483,7 @@ export function AnimeSection() {
                       pointerEvents: i === active ? "auto" : "none",
                     }}
                   >
-                    <MobSlide s={s} active={i === active} />
+                    <MobSlide s={s} active={i === active} near={ringDistance(i, active, n) <= 1} />
                   </div>
                 ))}
               </div>

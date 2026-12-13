@@ -243,15 +243,19 @@ export function MobileHero() {
                     depth === "0" ? "0 18px 44px rgba(0,0,0,0.65)" : "0 10px 30px rgba(0,0,0,0.55)",
                 }}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  alt={s.title}
-                  className="h-full w-full object-cover"
-                  loading={i === active ? "eager" : "lazy"}
-                  decoding="async"
-                  draggable={false}
-                  src={s.poster || s.backdrop}
-                />
+                {/* Chỉ tải poster của slide đang hiện và các slide kề (coverflow
+                    nhìn thấy tới ±2). Các poster xa (opacity 0) không cần tải. */}
+                {Math.abs(o) <= 2 ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    alt={s.title}
+                    className="h-full w-full object-cover"
+                    loading={i === active ? "eager" : "lazy"}
+                    decoding="async"
+                    draggable={false}
+                    src={s.poster || s.backdrop}
+                  />
+                ) : null}
               </button>
             );
           })}

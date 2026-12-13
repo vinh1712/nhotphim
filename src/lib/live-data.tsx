@@ -86,9 +86,13 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
  *  Chỉ kéo 2 field điểm từ extra thay vì cả cột JSON episodes/dubEmbeds.
  *  Vẫn lấy backdrop: phim mới do auto-sync thêm chưa có bản tĩnh, nếu thiếu
  *  cột này makeNormalizer rơi vào fallback null -> trang chi tiết dùng poster
- *  dọc làm ảnh nền ngang (và mọi chỗ dùng live.movies cũng mất backdrop). */
+ *  dọc làm ảnh nền ngang (và mọi chỗ dùng live.movies cũng mất backdrop).
+ *  Vẫn kéo `episodes` vì badge thẻ phim (PĐ/TM) và số tập hiện tại được tính
+ *  từ link thật trong episodes — thiếu cột này thì thẻ phải mượn servers của
+ *  bản tĩnh và sẽ hiện số tập cũ dù DB đã có tập mới. Lần tải danh sách chỉ
+ *  chạy khi `site_version` đổi, nên chi phí này không lặp lại ở mỗi lần mở trang. */
 const MOVIE_LIST_COLUMNS = [
-  "id,hidden,created_at,ophim_slug,title,titleen,poster,backdrop,year,quality,sub,epstatus,currentep,totalep,ep,rating,genre,country,type,series_group,part_number",
+  "id,hidden,created_at,ophim_slug,title,titleen,poster,backdrop,year,quality,sub,epstatus,currentep,totalep,ep,rating,genre,country,type,series_group,part_number,episodes",
   "extra->>imdbScore",
   "extra->>tmdbScore",
   "extra->>episodesRevision",
@@ -100,7 +104,6 @@ const MOVIE_DETAIL_COLUMNS = [
   "logo",
   "description",
   "desc",
-  "episodes",
   "embedurl",
   "embedurl2",
   "embedurl3",
@@ -365,9 +368,11 @@ function makeNormalizer(ctx: {
       ? [ctx.taxonomies.find((t) => t.type === "country" && t.slug === countrySlug)?.name || countryCode]
       : [];
     const servers = buildServers(row, sub);
-    // Danh sách không tải episodes. Mượn servers của đúng phim trong bản tĩnh:
-    // nhiều row dùng chung ophim_slug (vd 2 phần "Cộng Sự Hoàn Hảo"), tra theo
-    // slug lúc này sẽ lấy nhầm tập của phần kia trước khi buildMovieDb tách slug.
+    // Danh sách đã kéo episodes nên servers thường có sẵn. Chỉ mượn servers của
+    // đúng phim trong bản tĩnh khi row không có episodes (phim lẻ dùng 1 link
+    // embed — các cột embedurl không nằm trong danh sách gọn): nhiều row dùng
+    // chung ophim_slug (vd 2 phần "Cộng Sự Hoàn Hảo"), tra theo slug lúc này sẽ
+    // lấy nhầm tập của phần kia trước khi buildMovieDb tách slug.
     const fallback =
       (row.id != null ? staticById.get(String(row.id)) : undefined) ||
       staticByTitle.get(normTitle(str(row.title))) ||
@@ -844,7 +849,7 @@ function buildHome(
 
   return {
     header: tpl.header,
-    hero: { pills: tpl.hero?.pills, slides: heroSlides, thumbs: heroSlides.map((s) => s.backdrop) },
+    hero: { pills: tpl.hero?.pills, slides: heroSlides, thumbs: heroSlides.map((s) => s.poster || s.backdrop) },
     topics: tpl.topics,
     moreTopics: tpl.moreTopics,
     sections,
