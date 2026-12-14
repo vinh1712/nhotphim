@@ -25,7 +25,7 @@ import {
 import { commentsData, moviesData, notificationsData, taxonomiesData } from "@/data";
 import { VN_FLAG_AVATAR } from "./avatar-fallback";
 import { stripBasePath, withBasePath } from "./base-path";
-import { markHomeNavigation, SKIP_OVERLAY_KEY } from "./overlay";
+import { markHomeNavigation } from "./overlay";
 import { SB_KEY, SB_URL, sbFetch, sbTable } from "./supabase";
 import { commentTimestamp, playableCount } from "@/components/sites/chophim/detail-types";
 import type {
@@ -937,7 +937,9 @@ function readCache(): LiveState | null {
       comments: (value.comments || {}) as Record<string, DetailComment[]>,
       notifications: (value.notifications || []) as LiveNotice[],
       taxonomies: (value.taxonomies || []) as Taxonomy[],
-      ready: true,
+      // Chưa tính là "sẵn sàng": cache có thể cũ hơn DB. ready chỉ bật khi
+      // xác nhận được cache đúng bản mới nhất (hoặc đã fetch xong).
+      ready: false,
       refreshing: false,
       // Giữ mốc thật để mount effect biết cache đã hết hạn chưa.
       updatedAt: value.updatedAt || null,
@@ -1109,12 +1111,21 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
       setState(cached);
       ctxRef.current = buildNormalizeContext(cached.taxonomies);
     }
+    // Cache khớp cờ trên server (hoặc còn hạn TTL) thì coi là dữ liệu mới:
+    // bật ready để badge/số tập hiện ra. Ngược lại phải fetch xong mới bật.
+    const settle = () => setState((s) => (s.ready ? s : { ...s, ready: true }));
     void (async () => {
       const serverVersion = await fetchSiteVersion().catch(() => null);
       if (cancelled) return;
-      if (serverVersion && cached && readSiteVersion() === serverVersion) return;
+      if (serverVersion && cached && readSiteVersion() === serverVersion) {
+        settle();
+        return;
+      }
       // Chưa cài trigger: giữ hành vi cache 10 phút để không tải lặp.
-      if (!serverVersion && cached && cached.updatedAt && Date.now() - cached.updatedAt < CACHE_TTL_MS) return;
+      if (!serverVersion && cached && cached.updatedAt && Date.now() - cached.updatedAt < CACHE_TTL_MS) {
+        settle();
+        return;
+      }
       void refresh();
     })();
     return () => { cancelled = true; };
@@ -1266,11 +1277,9 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
           return;
         // Mọi link trỏ về trang chủ (logo, "Về trang xem phim" sau đăng nhập,
         // logo footer...) đều hiện lại màn load như chophim thay vì bỏ qua.
-        if (stripBasePath(url.pathname) === "/") {
-          markHomeNavigation();
-          return;
-        }
-        window.sessionStorage.setItem(SKIP_OVERLAY_KEY, String(Date.now()));
+        // Link nội bộ khác cũng để overlay hiện bình thường: overlay chờ dữ
+        // liệu sống nên không lộ bản tĩnh cũ rồi mới nhảy số/ảnh.
+        if (stripBasePath(url.pathname) === "/") markHomeNavigation();
       } catch {
         /* không đọc được storage thì cứ để overlay hiện bình thường */
       }

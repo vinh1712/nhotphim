@@ -3,23 +3,31 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import { withBasePath } from "@/lib/base-path";
+import { useLiveReady } from "@/lib/live-data";
 import {
   HOME_LOADER_ATTR,
-  HOME_LOADER_MAX_MS,
   HOME_LOADER_MIN_MS,
+  LIVE_READY_MAX_MS,
   SHOW_LOADING_EVENT,
 } from "@/lib/overlay";
 
-// Clone đúng overlay của chophim: hiện 500ms → mờ dần 300ms → gỡ hẳn ở 1000ms.
-// Chỉ thay logo/tagline; không dựng thêm màn hình load mới.
+// Clone đúng overlay của chophim: giữ tới khi trang + dữ liệu sống sẵn sàng
+// rồi mới mờ dần 300ms và gỡ hẳn.
 const LOGO = withBasePath("/brand/nhotphim-logo.png");
 const BACKGROUND = withBasePath("/sites/chophim/13533e9315d23bb7.jpg");
 
 export function LoadingOverlay() {
+  // Dữ liệu sống (Supabase) đã sẵn sàng: chỉ khi đó mới gỡ overlay, nếu không
+  // người dùng sẽ thấy bản tĩnh lúc build (số tập/ảnh/tên phim cũ) rồi mới
+  // "nhảy" sang dữ liệu thật.
+  const liveReady = useLiveReady();
   const [visible, setVisible] = useState(true);
   const [fadingOut, setFadingOut] = useState(false);
   const [run, setRun] = useState(0);
-  // Bấm logo về trang chủ: head script gắn cờ này, giữ overlay tới khi ảnh hero load xong.
+  const [pageLoaded, setPageLoaded] = useState(
+    () => typeof document !== "undefined" && document.readyState === "complete"
+  );
+  // Bấm logo về trang chủ: head script gắn cờ này, giữ overlay đủ lâu cho ảnh hero.
   const [homeMode] = useState(
     () => typeof document !== "undefined" && document.documentElement.hasAttribute(HOME_LOADER_ATTR)
   );
@@ -31,44 +39,53 @@ export function LoadingOverlay() {
     return () => window.removeEventListener(SHOW_LOADING_EVENT, onWake);
   }, []);
 
+  // Chờ window.load để ảnh banner/logo kịp vẽ (trang có thể load xong trước khi
+  // React hydrate nên phải kiểm tra cả readyState hiện tại).
+  useEffect(() => {
+    if (pageLoaded) return;
+    if (typeof document !== "undefined" && document.readyState === "complete") {
+      setPageLoaded(true);
+      return;
+    }
+    const onLoad = () => setPageLoaded(true);
+    window.addEventListener("load", onLoad, { once: true });
+    return () => window.removeEventListener("load", onLoad);
+  }, [pageLoaded]);
+
   useEffect(() => {
     setVisible(true);
     setFadingOut(false);
+  }, [run]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const firstHome = homeMode && run === 0;
+    const min = firstHome ? HOME_LOADER_MIN_MS : 400;
+    let finished = false;
     let fadeTimer = 0;
     let hideTimer = 0;
-    let onLoaded: (() => void) | null = null;
-
-    if (homeMode && run === 0) {
-      // Bấm link về trang chủ: chờ window.load để ảnh hero (backdrop/logo) kịp vẽ,
-      // nhưng phải hiện đủ lâu (HOME_LOADER_MIN_MS) vì trang thường load xong TRƯỚC
-      // khi React hydrate — không có mốc tối thiểu thì overlay biến mất ngay lập tức.
-      let done = false;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        window.clearTimeout(hideTimer); // bỏ mốc timeout tối đa
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      // Không gỡ sớm hơn mốc tối thiểu (trang thường load xong trước khi hydrate).
+      const wait = Math.max(0, min - performance.now());
+      fadeTimer = window.setTimeout(() => setFadingOut(true), wait);
+      hideTimer = window.setTimeout(() => setVisible(false), wait + 300);
+      try {
         document.documentElement.removeAttribute(HOME_LOADER_ATTR);
-        const wait = Math.max(0, HOME_LOADER_MIN_MS - performance.now());
-        fadeTimer = window.setTimeout(() => setFadingOut(true), wait);
-        hideTimer = window.setTimeout(() => setVisible(false), wait + 300);
-      };
-      if (document.readyState === "complete") finish();
-      else {
-        onLoaded = finish;
-        window.addEventListener("load", onLoaded, { once: true });
+      } catch {
+        /* DOM đã bị gỡ */
       }
-      hideTimer = window.setTimeout(finish, HOME_LOADER_MAX_MS);
-    } else {
-      fadeTimer = window.setTimeout(() => setFadingOut(true), 500);
-      hideTimer = window.setTimeout(() => setVisible(false), 1000);
-    }
-
+    };
+    if (pageLoaded && liveReady) finish();
+    // Mạng quá chậm/không phản hồi: đừng giữ overlay mãi.
+    const guard = window.setTimeout(finish, LIVE_READY_MAX_MS);
     return () => {
+      window.clearTimeout(guard);
       window.clearTimeout(fadeTimer);
       window.clearTimeout(hideTimer);
-      if (onLoaded) window.removeEventListener("load", onLoaded);
     };
-  }, [run, homeMode]);
+  }, [visible, pageLoaded, liveReady, homeMode, run]);
 
   if (!visible) return null;
 

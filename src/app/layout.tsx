@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { LoadingOverlay } from "@/components/sites/chophim/LoadingOverlay";
 import { LiveDataProvider } from "@/lib/live-data";
-import { HOME_LOADER_ATTR, HOME_LOADER_KEY, SKIP_OVERLAY_KEY } from "@/lib/overlay";
+import { HOME_LOADER_ATTR, HOME_LOADER_KEY } from "@/lib/overlay";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -32,24 +32,26 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="vi">
       <head>
-        {/* Overlay clone chophim hiện ở mọi lần tải lại trang thật (F5, mở tab
-            lại, trình duyệt tự reload tab cũ). Chỉ bỏ qua khi trước đó người dùng
-            bấm link nội bộ — static export nên lúc đó cũng là full reload. */}
+        {/* Bấm logo/link về trang chủ: head script gắn cờ để overlay giữ đủ lâu
+            cho ảnh hero vẽ xong. Các lần tải trang khác vẫn hiện overlay bình
+            thường (overlay chờ dữ liệu sống nên không lộ bản tĩnh cũ). */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{var k=${JSON.stringify(
-              SKIP_OVERLAY_KEY
-            )},hk=${JSON.stringify(
+            __html: `try{var hk=${JSON.stringify(
               HOME_LOADER_KEY
-            )},s=window.sessionStorage,m=Number(s.getItem(k)||0),hm=Number(s.getItem(hk)||0),n=performance.getEntriesByType('navigation')[0];if(hm&&Date.now()-hm<10000){document.documentElement.setAttribute(${JSON.stringify(
+            )},s=window.sessionStorage,hm=Number(s.getItem(hk)||0);if(hm&&Date.now()-hm<10000){document.documentElement.setAttribute(${JSON.stringify(
               HOME_LOADER_ATTR
-            )},'1');try{s.removeItem(hk)}catch(e){}}else if(m&&Date.now()-m<10000){document.documentElement.setAttribute('data-nhot-skip-overlay','1');try{s.removeItem(k)}catch(e){}}else if(n&&n.type==='back_forward'){document.documentElement.setAttribute('data-nhot-skip-overlay','1')}}catch(e){}`,
+            )},'1');try{s.removeItem(hk)}catch(e){}}}catch(e){}`,
           }}
         />
       </head>
       <body className="min-h-screen flex flex-col overflow-x-hidden pt-0 pt-[env(safe-area-inset-top)]">
-        <LoadingOverlay />
-        <LiveDataProvider>{children}</LiveDataProvider>
+        <LiveDataProvider>
+          {/* Overlay phải nằm trong provider: nó chờ dữ liệu sống sẵn sàng
+              (useLiveReady) để không lộ bản tĩnh cũ. */}
+          <LoadingOverlay />
+          {children}
+        </LiveDataProvider>
       </body>
     </html>
   );

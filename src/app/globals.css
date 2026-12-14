@@ -52,11 +52,6 @@
   }
 }
 
-/* Chuyển trang nội bộ (full reload của static export) không hiện lại overlay. */
-html[data-nhot-skip-overlay="1"] .nhot-loading-overlay {
-  display: none;
-}
-
 /* Nút chuông thông báo: clone nhịp rung của chophim. */
 @keyframes bellPulse {
   0%,
