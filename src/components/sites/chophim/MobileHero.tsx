@@ -11,7 +11,7 @@ import { stripBasePath, withBasePath } from "@/lib/base-path";
 // snap tiếp quãng đang kéo (0.55s cubic-bezier(.22,.9,.34,1)), chưa đủ thì nảy về.
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useLiveHome } from "@/lib/live-data";
+import { useLiveHome, useLiveReady } from "@/lib/live-data";
 import { IconPlay, IconInfo } from "./icons";
 
 /** offset vòng tròn về (-n/2, n/2] */
@@ -31,6 +31,7 @@ const PILLS = [
 export function MobileHero() {
   const router = useRouter();
   const home = useLiveHome();
+  const liveReady = useLiveReady();
   const slides = home.hero.slides;
   const n = slides.length;
   const [active, setActive] = useState(0);
@@ -299,7 +300,7 @@ export function MobileHero() {
             </span>
           ) : null}
           {m.episode ? (
-            <span className="inline-flex min-h-[22px] items-center rounded-[5px] border border-white/30 px-2 py-0.5 font-medium text-white/85">
+            <span className={"inline-flex min-h-[22px] items-center rounded-[5px] border border-white/30 px-2 py-0.5 font-medium text-white/85" + (liveReady ? "" : " invisible")}>
               {m.episode}
             </span>
           ) : null}

@@ -1,4 +1,7 @@
+"use client";
+
 import type { MovieItem } from "./types";
+import { useLiveReady } from "@/lib/live-data";
 import { IconLanguages } from "./icons";
 
 const BADGE_BG: Record<string, string> = {
@@ -30,6 +33,7 @@ const SPAN_POSTER =
 
 /** Badge góc dưới (PĐ/TM/LT/SN hoặc "Sắp chiếu") */
 export function BottomBadges({ item, poster = false }: { item: MovieItem; poster?: boolean }) {
+  const ready = useLiveReady();
   const b = item.badges.find((x) => x.pos === "bottom");
   if (!b) return null;
 
@@ -51,7 +55,9 @@ export function BottomBadges({ item, poster = false }: { item: MovieItem; poster
 
   return (
     <div className={b.cls}>
-      <div className={innerCls}>
+      {/* Chưa có dữ liệu sống thì giấu số (giữ nguyên chỗ) để không lộ số tập cũ
+          của bản tĩnh trong lúc chờ cache/DB. */}
+      <div className={innerCls + (ready ? "" : " invisible")} aria-hidden={!ready}>
         {parts.map((p, i) => {
           const bg = BADGE_BG[p.label] ?? BADGE_BG["PĐ"];
           const textCls = p.label === "SN" ? "text-[#141414] font-bold " : "text-white ";

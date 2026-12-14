@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { withBasePath } from "@/lib/base-path";
 import { getList, toggleList } from "@/lib/user-library";
-import { useLiveHome } from "@/lib/live-data";
+import { useLiveHome, useLiveReady } from "@/lib/live-data";
 import { fillStyle, type HeroSlide as Slide } from "./types";
 import { IconPlay, IconHeartSolid, IconInfo } from "./icons";
 
@@ -44,6 +44,7 @@ function HeroSlide({
   onFavorite: (slide: Slide) => void;
 }) {
   const tabIndex = active ? 0 : -1;
+  const liveReady = useLiveReady();
   const watchHref = withBasePath(slide.hrefWatch);
   const detailHref = withBasePath(slide.hrefDetail);
 
@@ -128,7 +129,9 @@ function HeroSlide({
                   <span className="rounded border border-white bg-black/40 px-2 py-[3px]">{slide.year}</span>
                 ) : null}
                 {slide.episode ? (
-                  <span className="rounded border border-white bg-black/40 px-2 py-[3px]">{slide.episode}</span>
+                  <span className={"rounded border border-white bg-black/40 px-2 py-[3px]" + (liveReady ? "" : " invisible")}>
+                    {slide.episode}
+                  </span>
                 ) : null}
               </div>
 

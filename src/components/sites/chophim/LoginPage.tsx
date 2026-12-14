@@ -1,6 +1,7 @@
 "use client";
 
 import { withBasePath } from "@/lib/base-path";
+import { markHomeNavigation } from "@/lib/overlay";
 import { recoverPassword, signIn, signOut, signUp, useAuthSession } from "@/lib/auth";
 import { useState } from "react";
 
@@ -49,11 +50,23 @@ export function LoginPage() {
     try {
       if (mode === "login") {
         const res = await signIn(email, pass, remember);
+        if (res.ok && res.session) {
+          // Đăng nhập xong về thẳng trang chủ (kèm màn load như bấm logo),
+          // không bắt người dùng bấm thêm "Về trang xem phim".
+          markHomeNavigation();
+          window.location.href = withBasePath("/");
+          return;
+        }
         setMsg({ text: res.message, ok: res.ok });
       } else if (mode === "register") {
         const res = await signUp(email, pass, nick, remember);
+        if (res.ok && res.session) {
+          // Đăng ký xong đã có phiên: cũng về trang chủ luôn.
+          markHomeNavigation();
+          window.location.href = withBasePath("/");
+          return;
+        }
         setMsg({ text: res.message, ok: res.ok });
-        if (res.ok && res.session) switchMode("login");
       } else {
         const res = await recoverPassword(email);
         setMsg({ text: res.message, ok: res.ok });

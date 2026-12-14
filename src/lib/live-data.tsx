@@ -25,7 +25,7 @@ import {
 import { commentsData, moviesData, notificationsData, taxonomiesData } from "@/data";
 import { VN_FLAG_AVATAR } from "./avatar-fallback";
 import { stripBasePath, withBasePath } from "./base-path";
-import { SKIP_OVERLAY_KEY } from "./overlay";
+import { markHomeNavigation, SKIP_OVERLAY_KEY } from "./overlay";
 import { SB_KEY, SB_URL, sbFetch, sbTable } from "./supabase";
 import { commentTimestamp, playableCount } from "@/components/sites/chophim/detail-types";
 import type {
@@ -1068,7 +1068,8 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
           /* private mode / quota — bỏ qua */
         }
       } catch (err) {
-        setState((s) => ({ ...s, refreshing: false, error: String(err) }));
+        // Lỗi mạng: vẫn cho hiện số liệu tĩnh (không giấu badge vĩnh viễn).
+        setState((s) => ({ ...s, ready: true, refreshing: false, error: String(err) }));
       }
     })().finally(() => {
       inFlight.current = null;
@@ -1263,6 +1264,12 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
           url.hash
         )
           return;
+        // Mọi link trỏ về trang chủ (logo, "Về trang xem phim" sau đăng nhập,
+        // logo footer...) đều hiện lại màn load như chophim thay vì bỏ qua.
+        if (stripBasePath(url.pathname) === "/") {
+          markHomeNavigation();
+          return;
+        }
         window.sessionStorage.setItem(SKIP_OVERLAY_KEY, String(Date.now()));
       } catch {
         /* không đọc được storage thì cứ để overlay hiện bình thường */
@@ -1346,6 +1353,13 @@ export function useMovieDuration(movie: MovieDetail): string | null {
 
 export function useLiveData(): LiveContextValue {
   return useContext(LiveContext);
+}
+
+/** true khi đã áp cache localStorage hoặc đã tải xong danh sách từ DB.
+ *  Dùng để giấu các con số tập (PĐ/TM, "Tập n") khỏi HTML tĩnh — bản tĩnh có
+ *  thể cũ hơn DB vài phút sau khi admin thêm tập, nhìn thấy số cũ sẽ sai. */
+export function useLiveReady(): boolean {
+  return useContext(LiveContext).ready;
 }
 
 export function useLiveHome(): HomeData {

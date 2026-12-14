@@ -17,7 +17,7 @@ import {
   unhideComment,
   writeLocalComments,
 } from "@/lib/local-comments";
-import { detailHref, useMovieDuration, watchHref } from "@/lib/live-data";
+import { detailHref, useLiveReady, useMovieDuration, watchHref } from "@/lib/live-data";
 import { PartSelector } from "./PartSelector";
 import { isInList, toggleList } from "@/lib/user-library";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -217,6 +217,7 @@ function InfoGrid({
   size: "md" | "sm";
   duration: string | null;
 }) {
+  const liveReady = useLiveReady();
   return (
     <div
       className={
@@ -226,7 +227,14 @@ function InfoGrid({
       }
     >
       {infoRows(movie, duration).map(([k, v]) => (
-        <div key={k} className="flex items-start gap-2">
+        <div
+          key={k}
+          className={
+            // Trạng thái ("Đang Tập (6/12)") lấy từ bản tĩnh có thể cũ hơn DB;
+            // giấu tới khi lớp dữ liệu sống áp xong để không lộ số cũ.
+            "flex items-start gap-2" + (k === "Trạng thái:" && !liveReady ? " invisible" : "")
+          }
+        >
           <span className="text-text-muted shrink-0 w-20">{k}</span>
           <span className="text-text-secondary">{v}</span>
         </div>

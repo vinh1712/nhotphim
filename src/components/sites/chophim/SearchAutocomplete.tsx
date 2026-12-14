@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { withBasePath } from "@/lib/base-path";
+import { markHomeNavigation } from "@/lib/overlay";
 import { detailHref } from "@/lib/live-data";
 import { searchMovies, stripVn, type CardMovie } from "./movie-filter";
 import { MobileMenu, type MobileMenuGroup, type MobileMenuLink } from "./MobileMenu";
@@ -298,7 +299,7 @@ export function MobileHeaderBar({
           authLoading={authLoading}
           onLogout={onLogout}
         />
-        <a className="flex items-center shrink-0" href={withBasePath("/")}>
+        <a className="flex items-center shrink-0" href={withBasePath("/")} onClick={markHomeNavigation}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img alt="NhótPhim" width={160} height={45} decoding="async" className="h-10 w-auto object-contain" src={logoSrc} />
         </a>

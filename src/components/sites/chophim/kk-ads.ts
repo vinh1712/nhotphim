@@ -6,7 +6,6 @@ export type AdRange = { start: number; end: number };
 const DISC = "#EXT-X-DISCONTINUITY";
 const NONE_KEY = /^#EXT-X-KEY:(?:[^,]*,)*METHOD=NONE(?:,|$)/i;
 const V_SEGMENT = /^\/v\d+\//i;
-const CONVERT_SEGMENT = /(?:^|\/)convertv\d+\//i;
 const EXTINF = /^#EXTINF:([\d.]+)/i;
 
 const isSegment = (line: string) => {
@@ -49,43 +48,94 @@ export function stripKkAds(text: string): string | null {
   return lines.filter((_, i) => !remove.has(i)).join("\n");
 }
 
-/**
- * Cắt block QC đầu dạng `convertvN/xxx.ts` (chữ bet "i999.ai tài trợ..." ở
- * ~02:57) mà stripKkAds cũ không bắt được vì block này không có METHOD=NONE.
- * Các nguồn m3u8 của KK (Máy chủ 2) thường có thêm block này.
- * Block /vN/ ở ~15:01 đã có cơ chế cũ xử lý, không đụng vào.
- */
-export function stripConvertAds(text: string): string | null {
-  if (!text.includes("#EXTINF") || !text.includes("convertv")) return null;
+/** Chọn variant chất lượng cao nhất trong master playlist. */
+function pickVariant(text: string, base: string): string | null {
   const lines = text.split(/\r?\n/);
-  const remove = new Set<number>();
+  let best: { bw: number; url: string } | null = null;
   for (let i = 0; i < lines.length; i++) {
-    const t = lines[i].trim();
-    if (!isSegment(t) || !CONVERT_SEGMENT.test(t)) continue;
-    remove.add(i);
-    // Xóa luôn #EXTINF đứng ngay trước segment QC.
-    for (let j = i - 1; j >= 0; j--) {
-      const p = lines[j].trim();
-      if (/^#EXTINF:/i.test(p)) {
-        remove.add(j);
-        break;
+    const line = lines[i].trim();
+    if (!line.startsWith("#EXT-X-STREAM-INF")) continue;
+    const bw = Number((line.match(/BANDWIDTH=(\d+)/i) || [])[1] || 0);
+    for (let j = i + 1; j < lines.length; j++) {
+      const t = lines[j].trim();
+      if (!t) continue;
+      if (t.startsWith("#")) break;
+      try {
+        const url = new URL(t, base).toString();
+        if (!best || bw > best.bw) best = { bw, url };
+      } catch {
+        /* dòng lạ thì bỏ qua */
       }
-      if (p && !p.startsWith("#")) break;
+      break;
     }
   }
-  if (!remove.size) return null;
-  const out: string[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (remove.has(i)) continue;
-    const t = lines[i].trim();
-    // Sau khi cắt QC thường dư vài DISCONTINUITY liên tiếp -> gom lại còn 1.
-    if (t === DISC && out.length && out[out.length - 1].trim() === DISC) continue;
-    out.push(lines[i]);
-  }
-  return out.join("\n");
+  return best ? best.url : null;
 }
 
-/** Tính khoảng thời gian quảng cáo tính từ đầu video (dùng cho Safari/native HLS). */
+const URI_ATTR = /URI="([^"]*)"/gi;
+
+/** Đổi mọi URI tương đối trong playlist thành tuyệt đối — bắt buộc khi phát
+ *  playlist từ data: URL vì không còn gốc để resolve tương đối. */
+function absolutizeLines(lines: string[], base: string): string[] {
+  return lines.map((line) => {
+    const t = line.trim();
+    if (!t) return line;
+    try {
+      if (!t.startsWith("#")) return new URL(t, base).toString();
+      if (!/^#EXT-X-(KEY|MAP|MEDIA|I-FRAME-STREAM-INF|SESSION-KEY|PART|PRELOAD-HINT)/i.test(t)) {
+        return line;
+      }
+      return line.replace(URI_ATTR, (whole, uri: string) => {
+        try {
+          return `URI="${new URL(uri, base).toString()}"`;
+        } catch {
+          return whole;
+        }
+      });
+    } catch {
+      return line;
+    }
+  });
+}
+
+export type NativePlaylist = { text: string | null; ranges: AdRange[] };
+
+/**
+ * Dựng playlist đã cắt hẳn QC để phát bằng native HLS (Safari/iOS không có
+ * MediaSource nên không dùng được hls.js). Trả về cả khoảng QC của playlist
+ * gốc để còn phương án tua dự phòng.
+ */
+export async function loadNativePlaylist(url: string, signal?: AbortSignal): Promise<NativePlaylist> {
+  try {
+    const res = await fetch(url, { cache: "no-store", signal });
+    if (!res.ok) return { text: null, ranges: [] };
+    const master = await res.text();
+    const masterHasSeparateAudio = /#EXT-X-MEDIA:/i.test(master);
+    let text = master;
+    let base = url;
+    if (!/#EXTINF/i.test(text)) {
+      const variant = pickVariant(text, url);
+      if (!variant) return { text: null, ranges: [] };
+      const vres = await fetch(variant, { cache: "no-store", signal });
+      if (!vres.ok) return { text: null, ranges: [] };
+      text = await vres.text();
+      base = variant;
+    }
+    const ranges = detectKkAdRanges(text);
+    // Audio track tách rời chỉ được khai báo ở master, cắt variant ra khỏi
+    // master là mất tiếng — để nguyên cho chế độ tua dự phòng.
+    if (masterHasSeparateAudio) return { text: null, ranges };
+    const cleaned = stripKkAds(text);
+    if (!cleaned || !ranges.length) return { text: null, ranges };
+    return { text: absolutizeLines(cleaned.split(/\r?\n/), base).join("\n"), ranges };
+  } catch {
+    return { text: null, ranges: [] };
+  }
+}
+
+/**
+ * Tính khoảng thời gian quảng cáo tính từ đầu video (dùng cho Safari/native HLS).
+ */
 export function detectKkAdRanges(text: string): AdRange[] {
   if (!text.includes("#EXTINF") || !text.includes(DISC)) return [];
   const lines = text.split(/\r?\n/);
@@ -120,35 +170,4 @@ export function detectKkAdRanges(text: string): AdRange[] {
     else merged.push({ ...r });
   }
   return merged;
-}
-
-/** Đọc master rồi variant để lấy khoảng QC. */
-export async function loadKkAdRanges(url: string, signal?: AbortSignal): Promise<AdRange[]> {
-  try {
-    const res = await fetch(url, { cache: "no-store", signal });
-    if (!res.ok) return [];
-    const text = await res.text();
-    const direct = detectKkAdRanges(text);
-    if (direct.length) return direct;
-
-    const lines = text.split(/\r?\n/);
-    let variant: string | null = null;
-    for (let i = 0; i < lines.length; i++) {
-      if (!lines[i].trim().startsWith("#EXT-X-STREAM-INF")) continue;
-      for (let j = i + 1; j < lines.length; j++) {
-        const t = lines[j].trim();
-        if (t && !t.startsWith("#")) {
-          variant = new URL(t, url).toString();
-          break;
-        }
-      }
-      if (variant) break;
-    }
-    if (!variant) return [];
-    const variantRes = await fetch(variant, { cache: "no-store", signal });
-    if (!variantRes.ok) return [];
-    return detectKkAdRanges(await variantRes.text());
-  } catch {
-    return [];
-  }
 }

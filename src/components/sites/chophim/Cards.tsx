@@ -1,5 +1,6 @@
 import type { MovieItem } from "./types";
 import { fillStyle } from "./types";
+import { useLiveReady } from "@/lib/live-data";
 import { BottomBadges, TopBadge } from "./Badges";
 
 /** Card ảnh ngang (S:2, S:3, S:4) */
@@ -59,6 +60,7 @@ export function FeaturedCard({ item }: { item: MovieItem }) {
 
 /** Card Top 10 (S:9, S:e) — khung nghiêng + số thứ tự */
 export function Top10Card({ item }: { item: MovieItem }) {
+  const ready = useLiveReady();
   const quality = item.meta?.quality ?? "";
   const episode = item.meta?.episode ?? "";
   return (
@@ -97,7 +99,7 @@ export function Top10Card({ item }: { item: MovieItem }) {
           <div className="flex items-center gap-1.5 mt-1 flex-wrap">
             <span className="text-[9px] font-medium text-text-secondary">{quality}</span>
             <span className="w-1 h-1 rounded-full bg-text-muted/50" />
-            <span className="text-[10px] font-medium text-text-secondary">{episode}</span>
+            <span className={"text-[10px] font-medium text-text-secondary" + (ready ? "" : " invisible")}>{episode}</span>
           </div>
         </div>
       </div>

@@ -3,7 +3,7 @@
 import { withBasePath } from "@/lib/base-path";
 import { getList, toggleList } from "@/lib/user-library";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLiveHome, watchHref } from "@/lib/live-data";
+import { useLiveHome, useLiveReady, watchHref } from "@/lib/live-data";
 import { fillStyle, type HomeData } from "./types";
 import { IconPlay, IconHeartSolid, IconInfo, IconChevronRight } from "./icons";
 
@@ -34,6 +34,7 @@ function DeskSlide({
   favorite: boolean;
   onFavorite: (s: ASlide) => void;
 }) {
+  const liveReady = useLiveReady();
   const desc = stripTags(s.content);
   return (
     <div className="w-full relative" style={{ transitionDuration: "700ms" }}>
@@ -87,7 +88,7 @@ function DeskSlide({
                 <span className="px-2 py-[4.5px] rounded-md border border-white bg-black/40 backdrop-blur-sm shadow-sm text-[11px] text-white/90">
                   {s.year}
                 </span>
-                <span className="px-2 py-[4.5px] rounded-md border border-white bg-black/40 backdrop-blur-sm shadow-sm text-[11px] text-white/90">
+                <span className={"px-2 py-[4.5px] rounded-md border border-white bg-black/40 backdrop-blur-sm shadow-sm text-[11px] text-white/90" + (liveReady ? "" : " invisible")}>
                   {s.episode}
                 </span>
               </div>
@@ -155,6 +156,7 @@ function DeskSlide({
 /* Slide bản mobile                                                    */
 /* ------------------------------------------------------------------ */
 function MobSlide({ s, active, near }: { s: ASlide; active: boolean; near: boolean }) {
+  const liveReady = useLiveReady();
   const desc = stripTags(s.content);
   return (
     <div className="w-full relative" style={{ transitionDuration: "700ms" }}>
@@ -196,7 +198,7 @@ function MobSlide({ s, active, near }: { s: ASlide; active: boolean; near: boole
                   <span className="px-2 py-[3px] rounded-md border border-white bg-black/30 shrink-0">
                     {s.year}
                   </span>
-                  <span className="px-2 py-[3px] rounded-md border border-white bg-black/30 shrink-0">
+                  <span className={"px-2 py-[3px] rounded-md border border-white bg-black/30 shrink-0" + (liveReady ? "" : " invisible")}>
                     {s.episode}
                   </span>
                 </div>

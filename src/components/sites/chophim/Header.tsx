@@ -6,6 +6,7 @@ import { signOut, useAuthSession } from "@/lib/auth";
 import { useCommentSync } from "@/lib/comment-sync";
 import { useLibrarySync } from "@/lib/user-library";
 import { stripBasePath, withBasePath } from "@/lib/base-path";
+import { markHomeNavigation } from "@/lib/overlay";
 import { useLiveData } from "@/lib/live-data";
 import { toCard } from "./movie-filter";
 import { home } from "./types";
@@ -142,7 +143,11 @@ export function Header() {
         {/* --- desktop --- */}
         <div className="hidden lg:flex items-center w-full justify-between h-full">
           <div className="flex items-center h-full flex-1 min-w-0">
-            <a className="flex items-center gap-2 shrink-0 pr-1 xl:pr-3" href={withBasePath("/")}>
+            <a
+              className="flex items-center gap-2 shrink-0 pr-1 xl:pr-3"
+              href={withBasePath("/")}
+              onClick={markHomeNavigation}
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img alt="NhótPhim" loading="lazy" width={200} height={60} decoding="async" className="h-10 xl:h-14 w-auto object-contain" src={LOGO} />
             </a>

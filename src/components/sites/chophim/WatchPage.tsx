@@ -12,7 +12,7 @@ import Hls, {
   type LoaderResponse,
   type LoaderStats,
 } from "hls.js";
-import { loadKkAdRanges, stripConvertAds, stripKkAds, type AdRange } from "./kk-ads";
+import { loadNativePlaylist, stripKkAds, type AdRange } from "./kk-ads";
 import { fillStyle } from "./types";
 import { CommentsSection } from "./DetailPage";
 import { IconLanguages } from "./icons";
@@ -273,6 +273,16 @@ const isHlsUrl = (u: string | null) => {
   }
 };
 
+/** base64 của chuỗi UTF-8, dùng để nhét playlist đã lọc QC vào data: URL. */
+function utf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
 type HlsLoaderCtor = new (config: unknown) => {
   load(ctx: LoaderContext, cfg: LoaderConfiguration, cb: LoaderCallbacks<LoaderContext>): void;
   destroy(): void;
@@ -298,11 +308,10 @@ function makeAdFreeLoader(): HlsLoaderCtor {
           ((ctx.type as string) === "manifest" || (ctx.type as string) === "level") &&
           typeof response.data === "string"
         ) {
-          // KK (Máy chủ 2): block /vN/ đã có stripKkAds xử lý; chỉ bổ sung
-          // cắt block convertvN/ (chữ bet ở ~02:57) mà hàm cũ không bắt được.
-          const kkClean = stripKkAds(response.data);
-          const stripped = kkClean ?? response.data;
-          response.data = stripConvertAds(stripped) ?? stripped;
+          // KK (Máy chủ 2): bỏ hẳn block quảng cáo /vN/ (METHOD=NONE) khỏi
+          // playlist. Block convertvN/ là cảnh phim thật nên giữ nguyên.
+          const cleaned = stripKkAds(response.data);
+          if (cleaned) response.data = cleaned;
         }
         success(response, stats, context, networkDetails);
       };
@@ -427,6 +436,12 @@ export function WatchPage({
   const lastTimeRef = useRef(0);
   const adRangesRef = useRef<AdRange[]>([]);
   const nativeHlsRef = useRef(false);
+  /** Đang phát playlist đã cắt QC (data: URL) — không cần tua nữa. */
+  const nativeCleanRef = useRef(false);
+  /** Mốc khóa tạm sau mỗi lần tự tua qua QC, tránh tua lặp làm kẹt phim. */
+  const nativeSkipAtRef = useRef(0);
+  /** Dấu vết lần tua qua QC để phát hiện kẹt và nạp lại nguồn. */
+  const nativeStallRef = useRef<{ target: number; at: number } | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const idleTimerRef = useRef<number | null>(null);
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
@@ -899,23 +914,44 @@ export function WatchPage({
     const controller = new AbortController();
     adRangesRef.current = [];
     nativeHlsRef.current = true;
+    nativeCleanRef.current = false;
+    nativeSkipAtRef.current = 0;
+    nativeStallRef.current = null;
     hlsRef.current = null;
     setLevels((prev) => (prev.length ? [] : prev));
     v.src = url;
     v.muted = false;
     v.volume = 1;
-    void loadKkAdRanges(url, controller.signal)
-      .then((ranges) => {
-        if (!controller.signal.aborted) adRangesRef.current = ranges;
+    // Safari/iOS không có MediaSource: tải playlist về, cắt hẳn block QC rồi
+    // phát lại bằng data: URL (blob: bị lỗi 206 trên iOS 15/16). QC biến mất
+    // khỏi timeline thay vì phải tua qua. Nếu host chặn CORS / Safari không
+    // nhận data: URL thì giữ link gốc và tua qua ở skipNativeAds().
+    void loadNativePlaylist(url, controller.signal)
+      .then(({ text, ranges }) => {
+        if (controller.signal.aborted) return;
+        adRangesRef.current = ranges;
+        if (!text) return;
+        const keep = Number.isFinite(v.currentTime) ? v.currentTime : 0;
+        nativeCleanRef.current = true;
+        nativeStallRef.current = null;
+        if (keep > 1) {
+          pendingTimeRef.current = keep;
+          pendingAttemptsRef.current = 0;
+          pendingStartedRef.current = Date.now();
+          lastSeekTargetRef.current = keep;
+        }
+        v.src = `data:application/vnd.apple.mpegurl;base64,${utf8ToBase64(text)}`;
+        if (!v.paused) void v.play().catch(() => {});
       })
       .catch(() => {
-        // Host chặn CORS thì vẫn phát phim, chỉ là không tua được đoạn QC.
-        adRangesRef.current = [];
+        // Không dựng được playlist sạch thì vẫn phát phim bình thường.
       });
     return () => {
       controller.abort();
       adRangesRef.current = [];
       nativeHlsRef.current = false;
+      nativeCleanRef.current = false;
+      nativeStallRef.current = null;
       v.removeAttribute("src");
     };
   }, [url, hls, applyPendingTime]);
@@ -1002,17 +1038,53 @@ export function WatchPage({
     setNotice("Đã bỏ qua phần giới thiệu");
   }, [introEnd]);
 
-  // Safari/iOS phát playlist gốc nên timeline vẫn có đoạn QC. Tự tua qua
-  // ngay khi chạm vào khoảng QC — không cần nút bấm, không hiện quảng cáo.
+  // Safari/iOS phát playlist gốc nên timeline vẫn có đoạn QC (chỉ xảy ra khi
+  // không dựng được playlist sạch). Tự tua qua ngay khi chạm khoảng QC, nhưng
+  // chỉ tua MỘT lần rồi khóa ~2.5s: gọi liên tục trong lúc seek đang chạy là
+  // nguyên nhân phim bị đứng ở iOS.
   const skipNativeAds = useCallback(() => {
-    if (!nativeHlsRef.current) return;
+    if (!nativeHlsRef.current || nativeCleanRef.current) return;
     const v = videoRef.current;
-    if (!v || !Number.isFinite(v.duration) || v.duration <= 0) return;
+    if (!v || v.seeking || !Number.isFinite(v.duration) || v.duration <= 0) return;
+    if (performance.now() < nativeSkipAtRef.current) return;
     const t = v.currentTime;
     const range = adRangesRef.current.find((r) => t >= r.start - 0.12 && t < r.end);
     if (!range) return;
     const target = Math.min(range.end + 0.08, Math.max(0, v.duration - 0.2));
-    if (target > t + 0.01) v.currentTime = target;
+    if (!(target > t + 0.05)) return;
+    nativeSkipAtRef.current = performance.now() + 2500;
+    nativeStallRef.current = { target, at: performance.now() };
+    v.currentTime = target;
+  }, []);
+
+  /** Nếu sau khi tua qua QC mà phim đứng hẳn (native HLS hay kẹt ở mốc
+   *  discontinuity), nạp lại nguồn rồi áp đúng mốc đó để phát tiếp. */
+  const recoverNativeStall = useCallback(() => {
+    if (!nativeHlsRef.current || nativeCleanRef.current) return;
+    const stall = nativeStallRef.current;
+    if (!stall) return;
+    const v = videoRef.current;
+    if (!v || v.paused) {
+      nativeStallRef.current = null;
+      return;
+    }
+    // Đã phát tiếp bình thường.
+    if (!v.seeking && v.readyState >= 2 && Math.abs(v.currentTime - stall.target) > 1) {
+      nativeStallRef.current = null;
+      return;
+    }
+    if (performance.now() - stall.at < 6000) return;
+    nativeStallRef.current = null;
+    pendingTimeRef.current = stall.target;
+    pendingAttemptsRef.current = 0;
+    pendingStartedRef.current = Date.now();
+    lastSeekTargetRef.current = stall.target;
+    try {
+      v.load();
+      void v.play().catch(() => {});
+    } catch {
+      /* không nạp lại được thì để nguyên */
+    }
   }, []);
 
   useEffect(() => {
@@ -1020,11 +1092,12 @@ export function WatchPage({
     let raf = 0;
     const tick = () => {
       skipNativeAds();
+      recoverNativeStall();
       raf = window.requestAnimationFrame(tick);
     };
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
-  }, [playing, hls, skipNativeAds]);
+  }, [playing, hls, skipNativeAds, recoverNativeStall]);
 
   const onEnded = () => {
     setPlaying(false);
@@ -1515,6 +1588,23 @@ export function WatchPage({
                       }}
                       onLoadedData={applyPendingTime}
                       onCanPlay={applyPendingTime}
+                      onError={(e) => {
+                        // Safari/iOS cũ không nhận data: playlist -> quay lại
+                        // link gốc và dùng phương án tua qua QC.
+                        if (!nativeCleanRef.current || !url) return;
+                        const v = e.currentTarget;
+                        const keep = Number.isFinite(v.currentTime) ? v.currentTime : 0;
+                        nativeCleanRef.current = false;
+                        nativeStallRef.current = null;
+                        if (keep > 1) {
+                          pendingTimeRef.current = keep;
+                          pendingAttemptsRef.current = 0;
+                          pendingStartedRef.current = Date.now();
+                          lastSeekTargetRef.current = keep;
+                        }
+                        v.src = url;
+                        void v.play().catch(() => {});
+                      }}
                       onDurationChange={(e) => {
                         const d = getPlayableDuration(e.currentTarget);
                         if (d > 0) setDur(d);

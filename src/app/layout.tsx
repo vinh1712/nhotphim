@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { LoadingOverlay } from "@/components/sites/chophim/LoadingOverlay";
 import { LiveDataProvider } from "@/lib/live-data";
-import { SKIP_OVERLAY_KEY } from "@/lib/overlay";
+import { HOME_LOADER_ATTR, HOME_LOADER_KEY, SKIP_OVERLAY_KEY } from "@/lib/overlay";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -39,7 +39,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           dangerouslySetInnerHTML={{
             __html: `try{var k=${JSON.stringify(
               SKIP_OVERLAY_KEY
-            )},s=window.sessionStorage,m=Number(s.getItem(k)||0),n=performance.getEntriesByType('navigation')[0];if(m&&Date.now()-m<10000){document.documentElement.setAttribute('data-nhot-skip-overlay','1');try{s.removeItem(k)}catch(e){}}else if(n&&n.type==='back_forward'){document.documentElement.setAttribute('data-nhot-skip-overlay','1')}}catch(e){}`,
+            )},hk=${JSON.stringify(
+              HOME_LOADER_KEY
+            )},s=window.sessionStorage,m=Number(s.getItem(k)||0),hm=Number(s.getItem(hk)||0),n=performance.getEntriesByType('navigation')[0];if(hm&&Date.now()-hm<10000){document.documentElement.setAttribute(${JSON.stringify(
+              HOME_LOADER_ATTR
+            )},'1');try{s.removeItem(hk)}catch(e){}}else if(m&&Date.now()-m<10000){document.documentElement.setAttribute('data-nhot-skip-overlay','1');try{s.removeItem(k)}catch(e){}}else if(n&&n.type==='back_forward'){document.documentElement.setAttribute('data-nhot-skip-overlay','1')}}catch(e){}`,
           }}
         />
       </head>
