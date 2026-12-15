@@ -388,6 +388,8 @@ function makeNormalizer({ genreMap, catNameToSlug, homeSlugs, taxonomies, borrow
       status,
       current,
       total,
+      introEnd: num(extra.introEnd) ?? num(extra.intro_end) ?? null,
+      outroStart: num(extra.outroStart) ?? num(extra.outro_start) ?? null,
       type: row.type === "movie" ? "movie" : "series",
       genres,
       countries,

@@ -4,7 +4,7 @@ import { withBasePath } from "@/lib/base-path";
 import { detailHref } from "@/lib/live-data";
 import { PartSelector } from "./PartSelector";
 import { getProgress, isInList, removeProgress, saveProgress, toggleList } from "@/lib/user-library";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type TouchEvent as ReactTouchEvent } from "react";
 import Hls, {
   type LoaderCallbacks,
   type LoaderConfiguration,
@@ -422,6 +422,10 @@ export function WatchPage({
   const [subTrack, setSubTrack] = useState<number | null>(null);
   const [pings, setPings] = useState<Record<number, { ms: number | null; label: string }>>({});
   const [helpOpen, setHelpOpen] = useState(false);
+  // Mốc bỏ qua intro lấy từ /api/skip-times (dữ liệu tĩnh thường chưa có).
+  const [remoteIntroEnd, setRemoteIntroEnd] = useState<number | null>(null);
+  // Nhấn giữ trên video (mobile) để phát nhanh 2x.
+  const [turbo, setTurbo] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -445,6 +449,17 @@ export function WatchPage({
   const hlsRef = useRef<Hls | null>(null);
   const idleTimerRef = useRef<number | null>(null);
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+  /** Theo dõi cử chỉ chạm trên video: chạm = hiện/ẩn điều khiển, chạm đúp
+   *  trái/phải = tua 10s, nhấn giữ = 2x (đúng như bảng Hướng dẫn thao tác). */
+  const touchStartRef = useRef<{ x: number; y: number; at: number; moved: boolean } | null>(null);
+  const longPressRef = useRef<number | null>(null);
+  const turboRef = useRef(false);
+  const lastTapRef = useRef<{ at: number; side: "left" | "right" | "center" }>({
+    at: 0,
+    side: "center",
+  });
+  /** Chặn click giả do trình duyệt phát ra sau touchend (tránh play/pause 2 lần). */
+  const suppressClickRef = useRef(0);
 
   /** Hiện thanh điều khiển rồi tự ẩn sau ~2.8s chuột đứng yên.
    *  Một số browser (Coc Coc) phát liên tục mousemove dù chuột không nhúc nhích;
@@ -507,8 +522,55 @@ export function WatchPage({
   // playlist; với Safari/iOS (native HLS) phát link gốc rồi tự tua qua QC.
   // Chỉ dùng mốc intro khi API của phim cung cấp — không tự giả định 90 giây.
   const introEnd =
-    typeof movie.introEnd === "number" && Number.isFinite(movie.introEnd) ? movie.introEnd : null;
+    typeof movie.introEnd === "number" && Number.isFinite(movie.introEnd)
+      ? movie.introEnd
+      : remoteIntroEnd;
   const hasIntro = introEnd !== null;
+
+  // Bản tĩnh (và cả live-data) không lưu mốc intro nên nút "Auto skip intro"
+  // luôn báo chưa có mốc. Tự lấy từ chophim một lần cho mỗi phim rồi cache lại;
+  // mạng/CORS lỗi thì giữ nguyên (nút vẫn bật được, chỉ tua khi có dữ liệu).
+  useEffect(() => {
+    if (typeof movie.introEnd === "number" && Number.isFinite(movie.introEnd)) return;
+    const apiSlug = (movie.apiSlug || movie.slug || "").trim();
+    if (!apiSlug) return;
+    setRemoteIntroEnd(null);
+    const key = `nhotphim:intro:v1:${apiSlug}`;
+    try {
+      const cached = Number(window.localStorage.getItem(key));
+      if (Number.isFinite(cached) && cached > 0) {
+        setRemoteIntroEnd(cached);
+        return;
+      }
+    } catch {
+      /* storage bị chặn */
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 6000);
+    void fetch(
+      `https://chophim.wtf/api/skip-times?movie_slug=${encodeURIComponent(apiSlug)}`,
+      { signal: controller.signal }
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const value = Number(data?.intro_end);
+        if (!Number.isFinite(value) || value <= 0) return;
+        setRemoteIntroEnd(Math.round(value * 100) / 100);
+        try {
+          window.localStorage.setItem(key, String(value));
+        } catch {
+          /* bỏ qua */
+        }
+      })
+      .catch(() => {
+        /* không có mạng / API chặn CORS: nút vẫn dùng được ở trạng thái tắt */
+      })
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [movie.apiSlug, movie.slug, movie.introEnd]);
 
   /* ── khôi phục tiến trình + đọc hash (#tap=tap-N&sv=...&server_id=N&t=giây) ── */
   useEffect(() => {
@@ -1183,9 +1245,7 @@ export function WatchPage({
         return;
       }
       // Space/Enter trên nút hoặc link đang focus phải kích hoạt chính nút đó.
-      if (
-        el?.closest?.("button, a, [role='button'], [role='menuitem'], [tabindex]:not([tabindex='-1'])")
-      ) {
+      if (el?.closest?.("button, a, [role='button'], [role='menuitem']")) {
         return;
       }
       if (k === " " || k === "Spacebar") {
@@ -1238,6 +1298,24 @@ export function WatchPage({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [adjustVolume, bumpIdle, fullscreen, menu, nextEpisode, seekBy, togglePlay]);
+
+  /** Bấm chuột/chạm xong, trình duyệt để focus lại trên nút vừa bấm, nên lần
+   *  nhấn Space kế tiếp sẽ kích hoạt lại nút đó (ví dụ chọn "Lấp đầy" trong
+   *  Cài đặt rồi nhấn Space -> ảnh bị phóng to) thay vì phát/tạm dừng như
+   *  "Hướng dẫn thao tác". Gỡ focus sau thao tác chuột/chạm để Space luôn là
+   *  phát/tạm dừng; người dùng bàn phím (Tab) vẫn giữ hành vi chuẩn của nút. */
+  useEffect(() => {
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" && e.pointerType !== "touch" && e.pointerType !== "pen") return;
+      const el = document.activeElement as HTMLElement | null;
+      if (!el || el === document.body) return;
+      if (!el.closest?.("button, a, [role='button'], [role='menuitem']")) return;
+      if (!el.closest?.("#watch-player, [data-watch-ui]")) return;
+      el.blur();
+    };
+    document.addEventListener("pointerup", onPointerUp);
+    return () => document.removeEventListener("pointerup", onPointerUp);
+  }, []);
 
   // Đóng popover Cài đặt / Máy chủ khi bấm ra ngoài.
   useEffect(() => {
@@ -1507,13 +1585,99 @@ export function WatchPage({
   // Luôn tự ẩn sau khi hết idle — kể cả đang phát, đang tạm dừng hay fullscreen.
   // Chỉ giữ hiện khi đang kéo thanh tua hoặc đang mở popover.
   const showCtl = !nativeFullscreen && !locked && (hover || scrubbing || menu !== null);
+
+  const stopLongPress = useCallback(() => {
+    if (longPressRef.current) {
+      window.clearTimeout(longPressRef.current);
+      longPressRef.current = null;
+    }
+    if (turboRef.current) {
+      turboRef.current = false;
+      setTurbo(false);
+      const v = videoRef.current;
+      if (v) v.playbackRate = speed;
+    }
+  }, [speed]);
+
+  const onVideoTouchStart = (e: ReactTouchEvent<HTMLVideoElement>) => {
+    if (locked || e.touches.length !== 1) {
+      if (longPressRef.current) {
+        window.clearTimeout(longPressRef.current);
+        longPressRef.current = null;
+      }
+      return;
+    }
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY, at: performance.now(), moved: false };
+    if (longPressRef.current) window.clearTimeout(longPressRef.current);
+    longPressRef.current = window.setTimeout(() => {
+      longPressRef.current = null;
+      const st = touchStartRef.current;
+      if (!st || st.moved) return;
+      const v = videoRef.current;
+      turboRef.current = true;
+      setTurbo(true);
+      if (v) v.playbackRate = 2;
+    }, 420);
+  };
+
+  const onVideoTouchMove = (e: ReactTouchEvent<HTMLVideoElement>) => {
+    const st = touchStartRef.current;
+    const t = e.touches[0];
+    if (!st || !t) return;
+    if (Math.hypot(t.clientX - st.x, t.clientY - st.y) > 12) {
+      st.moved = true;
+      if (longPressRef.current) {
+        window.clearTimeout(longPressRef.current);
+        longPressRef.current = null;
+      }
+      if (turboRef.current) stopLongPress();
+    }
+  };
+
+  const onVideoTouchEnd = (e: ReactTouchEvent<HTMLVideoElement>) => {
+    const st = touchStartRef.current;
+    touchStartRef.current = null;
+    // Trình duyệt phát click giả sau touchend; chặn để không togglePlay.
+    suppressClickRef.current = performance.now();
+    const wasTurbo = turboRef.current;
+    stopLongPress();
+    if (!st || st.moved || wasTurbo || locked) return;
+    if (performance.now() - st.at > 650) return;
+    const v = videoRef.current;
+    const t = e.changedTouches[0];
+    if (!v || !t) return;
+    const rect = v.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const rel = (t.clientX - rect.left) / rect.width;
+    const side: "left" | "right" | "center" =
+      rel < 0.34 ? "left" : rel > 0.66 ? "right" : "center";
+    const now = performance.now();
+    const last = lastTapRef.current;
+    if (side !== "center" && last.side === side && now - last.at < 320) {
+      lastTapRef.current = { at: 0, side: "center" };
+      seekBy(side === "left" ? -10 : 10);
+      bumpIdle();
+      return;
+    }
+    lastTapRef.current = { at: now, side };
+    if (side === "center") {
+      // Chạm một lần: hiện / ẩn thanh điều khiển.
+      if (showCtl) restIdle();
+      else bumpIdle();
+    } else {
+      // Chạm lần đầu ở hai bên: hiện điều khiển, chờ xem có chạm đúp không.
+      bumpIdle();
+    }
+  };
+
   const { current: curCount, total: totalCount } = serverEpisodeProgress(movie, server);
 
   return (
     <div className="max-w-[1400px] mx-auto px-4 sm:px-4 sm:py-6">
       <div className="relative isolate">
         {/* ── Trình phát ── */}
-        <div className="flex flex-col mb-6 -mx-4 overflow-visible transition-all duration-500 sm:mx-0 sm:rounded-xl">
+        <div data-watch-ui="" className="flex flex-col mb-6 -mx-4 overflow-visible transition-all duration-500 sm:mx-0 sm:rounded-xl">
           <div
             id="watch-player"
             ref={wrapRef}
@@ -1523,7 +1687,6 @@ export function WatchPage({
             onMouseEnter={bumpIdle}
             onMouseMove={bumpIdle}
             onMouseLeave={restIdle}
-            onTouchStart={() => bumpIdle()}
           >
             <div className="absolute inset-0 w-full h-full">
               <div className="relative flex h-full w-full items-center justify-center overflow-visible font-sans select-none focus:outline-none" tabIndex={0}>
@@ -1537,7 +1700,14 @@ export function WatchPage({
                       preload="auto"
                       muted={muted}
                       poster={movie.backdrop || movie.poster}
+                      onTouchStart={onVideoTouchStart}
+                      onTouchMove={onVideoTouchMove}
+                      onTouchEnd={onVideoTouchEnd}
+                      onTouchCancel={stopLongPress}
+                      onContextMenu={(e) => e.preventDefault()}
                       onClick={() => {
+                        // Bỏ qua click giả sau touchend (mobile đã xử lý ở touch).
+                        if (performance.now() - suppressClickRef.current < 700) return;
                         if (!locked) togglePlay();
                       }}
                       onPlay={() => {
@@ -1663,6 +1833,12 @@ export function WatchPage({
                   >
                     {locked ? <IcLock className="w-5 h-5" /> : <IcLockOpen className="w-5 h-5" />}
                   </button>
+                )}
+
+                {turbo && (
+                  <div className="pointer-events-none absolute left-1/2 top-4 z-30 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs font-bold text-white shadow-lg backdrop-blur-sm">
+                    2x
+                  </div>
                 )}
 
                 {/* thanh tiêu đề (hiện khi rê chuột) */}
@@ -2013,7 +2189,7 @@ export function WatchPage({
           </div>
 
           {/* thanh hành động */}
-          <div className="relative z-20 flex items-center justify-between gap-10 overflow-x-auto bg-white/[0.04] px-4 py-3 text-white hide-scrollbar md:gap-0 md:px-6 md:py-4 xl:px-8">
+          <div className="relative z-20 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 bg-white/[0.04] px-4 py-3 text-white md:px-6 md:py-4 xl:px-8">
             <div className="flex items-center gap-6 md:gap-8 shrink-0">
               <button
                 type="button"
@@ -2038,9 +2214,10 @@ export function WatchPage({
                 </button>
               </div>
             </div>
-            <div className="flex items-center gap-3 md:gap-4 shrink-0">
+            <div className="ml-auto flex flex-wrap items-center gap-1 sm:gap-2 md:gap-3 xl:gap-4 shrink-0">
               <button
                 type="button"
+                aria-label="Tự động chuyển tập"
                 aria-pressed={autoNext}
                 onClick={() => {
                   const next = !autoNext;
@@ -2050,9 +2227,9 @@ export function WatchPage({
                 className="flex items-center gap-2 hover:bg-white/10 transition-colors group outline-none py-1.5 px-2 md:px-3 rounded-lg"
               >
                 <IcSkipFwd className={`w-5 h-5 ${autoNext ? "text-[#FFD166]" : "text-white/70"}`} />
-                <span className={`hidden md:inline-block text-[13px] font-medium transition-colors ${autoNext ? "text-[#FFD166]" : "text-white/90"}`}>Tự động chuyển tập</span>
+                <span className={`hidden xl:inline-block text-[13px] font-medium transition-colors ${autoNext ? "text-[#FFD166]" : "text-white/90"}`}>Tự động chuyển tập</span>
                 <span
-                  className={`hidden md:inline-block text-[10px] font-bold px-1.5 py-[3px] rounded transition-colors ${
+                  className={`hidden xl:inline-block text-[10px] font-bold px-1.5 py-[3px] rounded transition-colors ${
                     autoNext ? "text-[#FECF59] bg-[#FECF59]/10" : "text-white/40 bg-white/5"
                   }`}
                 >
@@ -2061,44 +2238,45 @@ export function WatchPage({
               </button>
               <button
                 type="button"
-                title={!hasIntro ? "Nguồn này chưa có mốc intro" : isEmbed ? "Nguồn embed không hỗ trợ tua intro" : "Tự động bỏ qua intro"}
-                aria-pressed={autoSkip && hasIntro && !isEmbed}
+                aria-label="Tự động bỏ qua intro"
+                title={!hasIntro ? "Đang tải mốc intro của phim" : isEmbed ? "Nguồn embed không hỗ trợ tua intro" : "Tự động bỏ qua intro"}
+                aria-pressed={autoSkip && !isEmbed}
                 onClick={() => {
-                  if (!hasIntro) {
-                    setNotice("Nguồn này chưa có mốc intro để tự động bỏ qua.");
-                    return;
-                  }
                   if (isEmbed) {
                     setNotice("Nguồn embed không hỗ trợ bỏ qua intro. Chọn nguồn KK để dùng tính năng này.");
                     return;
                   }
                   const next = !autoSkip;
                   setAutoSkip(next);
-                  setNotice(next ? "Đã bật tự động bỏ qua intro" : "Đã tắt tự động bỏ qua intro");
+                  if (!next) setNotice("Đã tắt tự động bỏ qua intro");
+                  else if (!hasIntro) setNotice("Đã bật tự động bỏ qua intro. Chưa có mốc intro cho phim này.");
+                  else setNotice("Đã bật tự động bỏ qua intro");
                 }}
-                className={`hidden items-center gap-2 rounded-lg px-3 py-1.5 outline-none transition-colors hover:bg-white/10 md:flex group ${isEmbed ? "opacity-50" : ""}`}
+                className="flex items-center gap-2 rounded-lg px-3 py-1.5 outline-none transition-colors hover:bg-white/10 group"
               >
                 <IcSkipFwd className={`w-5 h-5 ${autoSkip && !isEmbed ? "text-[#FFD166]" : "text-white/70 group-hover:text-white"}`} />
-                <span className={`hidden md:inline-block text-[13px] font-medium group-hover:text-white ${autoSkip && !isEmbed ? "text-[#FFD166]" : "text-white/90"}`}>Auto skip intro</span>
-                <span className={`hidden md:inline-block text-[10px] font-bold px-1.5 py-[3px] rounded transition-colors ${autoSkip && !isEmbed ? "text-[#FECF59] bg-[#FECF59]/10" : "text-white/40"}`}>
+                <span className={`hidden xl:inline-block text-[13px] font-medium group-hover:text-white ${autoSkip && !isEmbed ? "text-[#FFD166]" : "text-white/90"}`}>Auto skip intro</span>
+                <span className={`hidden xl:inline-block text-[10px] font-bold px-1.5 py-[3px] rounded transition-colors ${autoSkip && !isEmbed ? "text-[#FECF59] bg-[#FECF59]/10" : "text-white/40"}`}>
                   {isEmbed ? "—" : autoSkip ? "ON" : "OFF"}
                 </span>
               </button>
               <button
                 type="button"
                 title="Bật/tắt ánh sáng môi trường"
+                aria-label="Bật/tắt ánh sáng môi trường"
                 aria-pressed={ambient}
                 onClick={() => setAmbient((v) => !v)}
-                className={`hidden items-center gap-2 rounded-lg px-3 py-1.5 outline-none transition-colors hover:bg-white/10 md:flex group ${ambient ? "text-[#FFD166]" : ""}`}
+                className="flex items-center gap-2 rounded-lg px-3 py-1.5 outline-none transition-colors hover:bg-white/10 group"
               >
-                <IcLightbulb className="w-5 h-5 text-white/70 transition-colors group-hover:text-[#FFD166]" />
-                <span className="hidden md:inline-block text-[13px] font-medium text-white/90 transition-colors group-hover:text-[#FFD166]">Ánh sáng môi trường</span>
-                <span className="hidden md:inline-block rounded bg-white/[0.06] px-1.5 py-[3px] text-[10px] font-bold text-white/40 transition-colors group-hover:bg-[#FECF59]/10 group-hover:text-[#FECF59]">
+                <IcLightbulb className={`w-5 h-5 transition-colors ${ambient ? "text-[#FFD166]" : "text-white/70 group-hover:text-[#FFD166]"}`} />
+                <span className={`hidden xl:inline-block text-[13px] font-medium transition-colors ${ambient ? "text-[#FFD166]" : "text-white/90 group-hover:text-[#FFD166]"}`}>Ánh sáng môi trường</span>
+                <span className={`hidden xl:inline-block rounded px-1.5 py-[3px] text-[10px] font-bold transition-colors ${ambient ? "bg-[#FECF59]/10 text-[#FECF59]" : "bg-white/[0.06] text-white/40 group-hover:bg-[#FECF59]/10 group-hover:text-[#FECF59]"}`}>
                   {ambient ? "ON" : "CÀI ĐẶT"}
                 </span>
               </button>
               <button
                 type="button"
+                aria-label="Báo lỗi phim"
                 onClick={() => {
                   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
                   document.getElementById("report-banner")?.scrollIntoView({
@@ -2109,7 +2287,7 @@ export function WatchPage({
                 className="flex items-center gap-2 hover:bg-white/10 transition-colors group outline-none py-1.5 px-2 md:px-3 rounded-lg"
               >
                 <IcBug className="w-5 h-5 text-white/70 group-hover:text-[#eab308] transition-colors" />
-                <span className="hidden md:inline-block text-[13px] font-medium text-white/70 group-hover:text-[#eab308] transition-colors">Báo lỗi</span>
+                <span className="hidden xl:inline-block text-[13px] font-medium text-white/70 group-hover:text-[#eab308] transition-colors">Báo lỗi</span>
               </button>
               <button
                 type="button"

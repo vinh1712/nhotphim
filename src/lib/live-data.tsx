@@ -96,6 +96,8 @@ const MOVIE_LIST_COLUMNS = [
   "extra->>imdbScore",
   "extra->>tmdbScore",
   "extra->>episodesRevision",
+  "extra->>introEnd",
+  "extra->>intro_end",
 ].join(",");
 /** Chỉ dùng cho phim admin thêm mới (không có trong bản tĩnh): đúng 1 dòng. */
 const MOVIE_DETAIL_COLUMNS = [
@@ -426,6 +428,9 @@ function makeNormalizer(ctx: {
       // không đổi). Admin ghi extra.episodesRevision mỗi lần lưu; row cũ chưa có
       // thì fallback về currentep như trước.
       episodeRevision: num(row.episodesRevision) || num(extra.episodesRevision) || rawCurrent,
+      // Mốc intro/outro (admin hoặc script fetch-skip-times ghi vào extra).
+      introEnd: num(extra.introEnd) ?? num(extra.intro_end) ?? fallback?.introEnd ?? null,
+      outroStart: num(extra.outroStart) ?? num(extra.outro_start) ?? fallback?.outroStart ?? null,
       type: row.type === "movie" ? "movie" : "series",
       genres,
       countries,
