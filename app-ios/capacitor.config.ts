@@ -1,6 +1,6 @@
 import type { CapacitorConfig } from "@capacitor/cli";
 
-const DEFAULT_SITE_URL = "https://vinh1712.github.io/nhotphim/";
+const DEFAULT_SITE_URL = "https://nhotphim.online/";
 
 // URL app sẽ load. Workflow GitHub Actions truyền SITE_URL (và CAP_SERVER_URL
 // để tương thích CLI). Có thể trỏ vào LAN dev server, ví dụ:
