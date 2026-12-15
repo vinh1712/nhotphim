@@ -24,6 +24,10 @@ const config: CapacitorConfig = {
     cleartext: /^http:\/\//i.test(siteUrl),
     // Màn hình hiện khi mất mạng / không load được site.
     errorPath: "index.html",
+    // Host được phép mở ngay trong WebView. Thêm www để nếu GitHub Pages
+    // chuyển www.nhotphim.online → nhotphim.online thì app vẫn đi tiếp,
+    // không bị coi là link ngoài rồi mở Safari.
+    allowNavigation: ["nhotphim.online", "www.nhotphim.online"],
   },
   ios: {
     // WebView tràn viền; KHÔNG để WebKit tự cộng contentInset (bị hở khoảng

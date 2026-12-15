@@ -26,7 +26,7 @@ const IOS = path.join(ROOT, "ios");
 const APP = path.join(IOS, "App", "App");
 
 const SITE_URL =
-  process.env.SITE_URL?.trim() || "https://vinh1712.github.io/nhotphim/";
+  process.env.SITE_URL?.trim() || "https://nhotphim.online/";
 const APP_ID = (process.env.APP_ID?.trim() || "com.nhotphim.app").replace(
   /[^A-Za-z0-9.-]/g,
   ""

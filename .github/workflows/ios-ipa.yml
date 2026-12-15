@@ -12,7 +12,7 @@ on:
       site_url:
         description: "URL app sẽ mở (dùng http://192.168.x.x:3000/ để test dev LAN)"
         required: false
-        default: "https://vinh1712.github.io/nhotphim/"
+        default: "https://nhotphim.online/"
       version:
         description: "Version hiển thị (CFBundleShortVersionString)"
         required: false

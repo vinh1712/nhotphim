@@ -1,7 +1,7 @@
 # Nhót Phim — app iOS (TrollStore, iOS 15.5+)
 
 Đây là **vỏ native mỏng** (Capacitor 7 + WKWebView) mở thẳng site
-`https://vinh1712.github.io/nhotphim/`. Phim, dữ liệu và giao diện vẫn nằm trên
+`https://nhotphim.online/`. Phim, dữ liệu và giao diện vẫn nằm trên
 web, nên:
 
 - **Thêm phim / sửa lỗi web → KHÔNG cần build lại IPA.** Deploy web xong mở app
@@ -25,7 +25,7 @@ Tham số:
 
 | Input | Mặc định | Ý nghĩa |
 |---|---|---|
-| `site_url` | `https://vinh1712.github.io/nhotphim/` | URL app mở (có thể là `http://192.168.x.x:3000/`) |
+| `site_url` | `https://nhotphim.online/` | URL app mở (có thể là `http://192.168.x.x:3000/`) |
 | `version` | `1.0.0` | Version hiển thị |
 | `build` | số lần chạy | Build number |
 | `app_name` | `Nhót Phim` | Tên dưới icon |
@@ -36,13 +36,13 @@ Có thể up thẳng lên release để tải bằng điện thoại (mở link 
 trên iPhone là tải được):
 
 ```bash
-gh release upload tmp-ipa NhotPhim-unsigned.ipa#NhotPhim-1.0.6.ipa \
+gh release upload tmp-ipa NhotPhim-unsigned.ipa#NhotPhim-1.0.7.ipa \
   -R vinh1712/nhotphim-web --clobber
 ```
 
 Bản đã build & upload sẵn:
 
-<https://github.com/vinh1712/nhotphim-web/releases/download/tmp-ipa/NhotPhim-1.0.6.ipa>
+<https://github.com/vinh1712/nhotphim-web/releases/download/tmp-ipa/NhotPhim-1.0.7.ipa>
 
 ---
 
@@ -50,7 +50,7 @@ Bản đã build & upload sẵn:
 
 Link tải trực tiếp (mở bằng Safari trên iPhone):
 
-<https://github.com/vinh1712/nhotphim-web/releases/download/tmp-ipa/NhotPhim-1.0.6.ipa>
+<https://github.com/vinh1712/nhotphim-web/releases/download/tmp-ipa/NhotPhim-1.0.7.ipa>
 
 1. Tải file `.ipa` về máy (Safari/Files).
 2. Mở **TrollStore** → biểu tượng **+** (hoặc bấm vào file IPA trong Files →
