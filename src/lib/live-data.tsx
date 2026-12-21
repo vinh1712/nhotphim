@@ -87,12 +87,13 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
  *  Vẫn lấy backdrop: phim mới do auto-sync thêm chưa có bản tĩnh, nếu thiếu
  *  cột này makeNormalizer rơi vào fallback null -> trang chi tiết dùng poster
  *  dọc làm ảnh nền ngang (và mọi chỗ dùng live.movies cũng mất backdrop).
- *  Vẫn kéo `episodes` vì badge thẻ phim (PĐ/TM) và số tập hiện tại được tính
- *  từ link thật trong episodes — thiếu cột này thì thẻ phải mượn servers của
- *  bản tĩnh và sẽ hiện số tập cũ dù DB đã có tập mới. Lần tải danh sách chỉ
- *  chạy khi `site_version` đổi, nên chi phí này không lặp lại ở mỗi lần mở trang. */
+ *  KHÔNG kéo `episodes` (cột JSON 1,4 MB raw): danh sách chỉ cần cho thẻ phim
+ *  và badge PĐ/TM. Với phim mới hoặc phim bộ có số tập/ngôn ngữ khác bản tĩnh,
+ *  refresh() kéo thêm đúng cột `episodes` của các row đó ở request thứ 2
+ *  (xem rowNeedsEpisodes) — payload giảm từ ~397 KB xuống ~67 KB gzip cho
+ *  danh sách + ~85 KB cho các phim cần episodes (tổng ~152 KB). */
 const MOVIE_LIST_COLUMNS = [
-  "id,hidden,created_at,ophim_slug,title,titleen,poster,backdrop,year,quality,sub,epstatus,currentep,totalep,ep,rating,genre,country,type,series_group,part_number,episodes",
+  "id,hidden,created_at,ophim_slug,title,titleen,poster,backdrop,year,quality,sub,epstatus,currentep,totalep,ep,rating,genre,country,type,series_group,part_number",
   "extra->>imdbScore",
   "extra->>tmdbScore",
   "extra->>episodesRevision",
@@ -106,6 +107,7 @@ const MOVIE_DETAIL_COLUMNS = [
   "logo",
   "description",
   "desc",
+  "episodes",
   "embedurl",
   "embedurl2",
   "embedurl3",
@@ -370,11 +372,11 @@ function makeNormalizer(ctx: {
       ? [ctx.taxonomies.find((t) => t.type === "country" && t.slug === countrySlug)?.name || countryCode]
       : [];
     const servers = buildServers(row, sub);
-    // Danh sách đã kéo episodes nên servers thường có sẵn. Chỉ mượn servers của
-    // đúng phim trong bản tĩnh khi row không có episodes (phim lẻ dùng 1 link
-    // embed — các cột embedurl không nằm trong danh sách gọn): nhiều row dùng
-    // chung ophim_slug (vd 2 phần "Cộng Sự Hoàn Hảo"), tra theo slug lúc này sẽ
-    // lấy nhầm tập của phần kia trước khi buildMovieDb tách slug.
+    // Danh sách không kéo episodes cho mọi row: refresh() chỉ bù episodes cho
+    // phim mới / phim bộ có số tập khác bản tĩnh. Row còn lại mượn servers của
+    // đúng phim trong bản tĩnh: nhiều row dùng chung ophim_slug (vd 2 phần
+    // "Cộng Sự Hoàn Hảo"), tra theo slug lúc này sẽ lấy nhầm tập của phần kia
+    // trước khi buildMovieDb tách slug.
     const fallback =
       (row.id != null ? staticById.get(String(row.id)) : undefined) ||
       staticByTitle.get(normTitle(str(row.title))) ||
@@ -478,6 +480,22 @@ const staticByTitle = new Map<string, MovieDetail>();
 for (const m of Object.values(staticMovies)) {
   if (m.id != null) staticById.set(String(m.id), m);
   staticByTitle.set(normTitle(str(m.title)), m);
+}
+
+/** Có cần kéo cột episodes cho row này không (badge PĐ/TM đếm link thật)?
+ *  Phim mới (chưa có bản tĩnh) luôn cần. Phim bộ cũ chỉ cần khi số tập /
+ *  ngôn ngữ trong DB khác bản tĩnh; phim lẻ luôn hiện "PĐ. Full" nên bỏ qua. */
+function rowNeedsEpisodes(row: Row): boolean {
+  const s = row.id != null ? staticById.get(String(row.id)) : undefined;
+  if (!s) return true;
+  if (!s.servers?.length) return true;
+  // Admin đã lưu lại phim sau lần build tĩnh (có revision) -> episodes có thể khác bản tĩnh.
+  if (row.episodesRevision != null) return true;
+  if (row.type === "movie") return false;
+  const cur = num(row.currentep);
+  const tot = num(row.totalep);
+  const sub = str(row.sub) || "Vietsub";
+  return cur !== s.current || tot !== s.total || sub !== s.lang;
 }
 
 const movieScore = (m: MovieDetail): number => playableCount(m.servers[0]) * 100 + (m.current || 0);
@@ -1047,7 +1065,31 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
         ctx.borrowedTotals = borrowedSequelTotalIds(rows);
         ctxRef.current = ctx;
         const normalize = makeNormalizer(ctx);
-        const db = buildMovieDb(rows, normalize);
+        let db = buildMovieDb(rows, normalize);
+        // Danh sách gọn không kèm episodes (1,4 MB raw). Chỉ kéo episodes cho
+        // phim mới hoặc phim bộ có số tập/ngôn ngữ khác bản tĩnh — đủ để badge
+        // PĐ/TM đếm đúng link thật mà payload giảm ~3 lần (397 KB -> ~67 KB
+        // gzip cho danh sách + ~85 KB cho các phim cần episodes).
+        const episodeIds = rows
+          .filter(rowNeedsEpisodes)
+          .map((r) => r.id)
+          .filter((id) => id != null);
+        if (episodeIds.length) {
+          try {
+            const epRows = await sbTable<Row>("movies", "id,episodes", {
+              id: `in.(${episodeIds.join(",")})`,
+            });
+            const epById = new Map(epRows.map((r) => [String(r.id), r.episodes]));
+            if (epById.size) {
+              const patched = rows.map((r) =>
+                epById.has(String(r.id)) ? { ...r, episodes: epById.get(String(r.id)) } : r
+              );
+              db = buildMovieDb(patched, normalize);
+            }
+          } catch {
+            /* Lỗi mạng: giữ badge theo servers của bản tĩnh (không chặn trang). */
+          }
+        }
         // Chỉ bù logo/description cho phim hero thiếu fallback tĩnh (phim mới).
         await enrichHeroFields(db, heroIds).catch(() => {});
         const comments = commentRows.length
@@ -1204,7 +1246,7 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
 
     connect();
 
-    // Dự phòng khi publication Realtime chưa bật: chỉ hỏi cờ (~250B)/20s.
+    // Dự phòng khi publication Realtime chưa bật: chỉ hỏi cờ (~250B)/60s.
     // Khác với poll cũ: KHÔNG kéo danh sách phim, chỉ so sánh 1 số.
     const checkVersion = async () => {
       const v = await fetchSiteVersion().catch(() => null);
@@ -1212,7 +1254,7 @@ export function LiveDataProvider({ children }: { children: ReactNode }) {
     };
     poll = window.setInterval(() => {
       if (document.visibilityState === "visible") void checkVersion();
-    }, 20000);
+    }, 60000);
 
     // Quay lại tab: hỏi cờ ngay, không fetch danh sách.
     const onVisible = () => {

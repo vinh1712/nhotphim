@@ -12,6 +12,7 @@ import { stripBasePath, withBasePath } from "@/lib/base-path";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLiveHome, useLiveReady } from "@/lib/live-data";
+import { useInView } from "@/lib/use-in-view";
 import { IconPlay, IconInfo } from "./icons";
 
 /** offset vòng tròn về (-n/2, n/2] */
@@ -38,6 +39,13 @@ export function MobileHero() {
   const [shift, setShift] = useState(0);
   const [dragging, setDragging] = useState(false);
   const rootRef = useRef<HTMLElement>(null);
+  const inView = useInView(rootRef);
+  // Section bị ẩn bằng CSS trên desktop (md:hidden) -> chưa từng inView thì
+  // không tải backdrop/poster của bản mobile.
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (inView) setSeen(true);
+  }, [inView]);
   const swipedAt = useRef(0);
   const touchingRef = useRef(false);
 
@@ -52,13 +60,13 @@ export function MobileHero() {
   }, []);
 
   useEffect(() => {
-    if (pageHidden || n <= 1) return;
+    if (!inView || pageHidden || n <= 1) return;
     const t = setInterval(() => {
       if (touchingRef.current) return;
       setActive((a) => (a + 1) % n);
     }, 7000);
     return () => clearInterval(t);
-  }, [n, pageHidden]);
+  }, [n, inView, pageHidden]);
 
   // vuốt ngang: poster bám theo ngón tay, thả tay mới đổi phim
   useEffect(() => {
@@ -156,15 +164,17 @@ export function MobileHero() {
         }
       }}
     >
-      {/* backdrop mờ của phim đang chọn */}
+      {/* backdrop mờ của phim đang chọn — chỉ tải khi section đã hiện (mobile) */}
       <div className="pointer-events-none absolute inset-0 -z-20 overflow-hidden">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          alt=""
-          aria-hidden
-          className="h-full w-full scale-[1.08] object-cover object-center opacity-35 blur-[16px] saturate-75 transition-[background-image] duration-500"
-          src={m.backdrop || m.poster || ""}
-        />
+        {seen ? (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            alt=""
+            aria-hidden
+            className="h-full w-full scale-[1.08] object-cover object-center opacity-35 blur-[16px] saturate-75 transition-[background-image] duration-500"
+            src={m.backdrop || m.poster || ""}
+          />
+        ) : null}
       </div>
 
       {/* lớp gradient phủ */}
@@ -245,8 +255,8 @@ export function MobileHero() {
                 }}
               >
                 {/* Chỉ tải poster của slide đang hiện và các slide kề (coverflow
-                    nhìn thấy tới ±2). Các poster xa (opacity 0) không cần tải. */}
-                {Math.abs(o) <= 2 ? (
+                    nhìn thấy tới ±2), và chỉ khi section đã hiện trên màn hình. */}
+                {seen && Math.abs(o) <= 2 ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     alt={s.title}

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { withBasePath } from "@/lib/base-path";
 import { getList, toggleList } from "@/lib/user-library";
 import { useLiveHome, useLiveReady } from "@/lib/live-data";
+import { useInView } from "@/lib/use-in-view";
 import { fillStyle, type HeroSlide as Slide } from "./types";
 import { IconPlay, IconHeartSolid, IconInfo } from "./icons";
 
@@ -32,16 +33,18 @@ function HeroSlide({
   shouldLoad,
   favorite,
   onFavorite,
+  onBackdropLoaded,
 }: {
   slide: Slide;
   active: boolean;
-  /** Chỉ render <img> cho slide đang xem + slide kế/trước: các slide khác giữ
-   *  khung nền tối. Trước đây mọi slide đều gắn src nên mở trang chủ là tải
-   *  cùng lúc toàn bộ backdrop (có file 1,7 MB) -> tốn egress Supabase.
-   *  Logo cũng chỉ tải theo slide kề để khỏi tải trước 12 file logo. */
+  /** Chỉ render <img> cho slide đang xem; slide kế chỉ được tải sau khi ảnh
+   *  slide hiện tại tải xong và hero đang nằm trong viewport (xem Hero).
+   *  Trước đây mọi slide đều gắn src (hoặc tải active+kề) nên mở trang chủ là
+   *  tải cùng lúc nhiều backdrop (có file 1,7 MB) -> tốn egress Supabase. */
   shouldLoad: boolean;
   favorite: boolean;
   onFavorite: (slide: Slide) => void;
+  onBackdropLoaded: (slug: string) => void;
 }) {
   const tabIndex = active ? 0 : -1;
   const liveReady = useLiveReady();
@@ -67,6 +70,8 @@ function HeroSlide({
               loading={active ? "eager" : "lazy"}
               decoding="async"
               draggable={false}
+              onLoad={() => onBackdropLoaded(slide.slug)}
+              onError={() => onBackdropLoaded(slide.slug)}
             />
           ) : (
             <div className="bg-[#0f1115]" style={fillStyle} aria-hidden />
@@ -280,6 +285,25 @@ export function Hero() {
   const [autoStopped, setAutoStopped] = useState(false);
   const [pageHidden, setPageHidden] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const inView = useInView(rootRef);
+  // Hero desktop bị ẩn bằng CSS trên mobile (md:block) -> chưa từng inView thì
+  // không tải ảnh. Khi đã hiện một lần, giữ ảnh slide active kể cả lúc cuộn xuống.
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (inView) setSeen(true);
+  }, [inView]);
+  // Slug các slide đã tải xong ảnh nền: slide kế chỉ preload sau khi slide hiện tại xong.
+  const [loadedSlugs, setLoadedSlugs] = useState<Set<string>>(() => new Set());
+  const markLoaded = useCallback((slug: string) => {
+    setLoadedSlugs((prev) => {
+      if (prev.has(slug)) return prev;
+      const next = new Set(prev);
+      next.add(slug);
+      return next;
+    });
+  }, []);
+  const activeSlug = slides[active]?.slug;
+  const activeLoaded = !!activeSlug && loadedSlugs.has(activeSlug);
   const dragRef = useRef<{ x0: number; y0: number; dx: number; id: number; moved: boolean } | null>(null);
   const swipedAt = useRef(0);
   const [dragging, setDragging] = useState(false);
@@ -303,11 +327,12 @@ export function Hero() {
   }, []);
 
   // Swiper desktop: autoplay 5s, disableOnInteraction:true, pauseOnMouseEnter:true.
+  // Dừng hẳn khi hero cuộn ra khỏi màn hình để không tải ảnh các slide khách không xem.
   useEffect(() => {
-    if (pageHidden || hovered || autoStopped || n <= 1) return;
+    if (!inView || pageHidden || hovered || autoStopped || n <= 1) return;
     const timer = setInterval(() => setActive((a) => (a + 1) % n), 5000);
     return () => clearInterval(timer);
-  }, [n, pageHidden, hovered, autoStopped]);
+  }, [n, inView, pageHidden, hovered, autoStopped]);
 
   const markInteracted = useCallback(() => setAutoStopped(true), []);
 
@@ -478,9 +503,13 @@ export function Hero() {
                 key={s.slug}
                 slide={s}
                 active={i === active}
-                shouldLoad={i === active || i === (active + 1) % n || i === (active - 1 + n) % n}
+                shouldLoad={
+                  seen &&
+                  (i === active || (inView && activeLoaded && i === (active + 1) % n))
+                }
                 favorite={favoriteSlugs.includes(s.slug)}
                 onFavorite={toggleFavorite}
+                onBackdropLoaded={markLoaded}
               />
             ))}
           </div>

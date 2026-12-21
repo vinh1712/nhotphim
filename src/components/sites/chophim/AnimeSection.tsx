@@ -4,18 +4,13 @@ import { withBasePath } from "@/lib/base-path";
 import { getList, toggleList } from "@/lib/user-library";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLiveHome, useLiveReady, watchHref } from "@/lib/live-data";
+import { useInView } from "@/lib/use-in-view";
 import { fillStyle, type HomeData } from "./types";
 import { IconPlay, IconHeartSolid, IconInfo, IconChevronRight } from "./icons";
 
 type ASlide = HomeData["anime"]["slides"][number];
 
 const stripTags = (html: string) => html.replace(/<[^>]*>/g, "").trim();
-
-/** Khoảng cách vòng tròn giữa 2 index slide (0..n/2). */
-const ringDistance = (i: number, active: number, n: number) => {
-  const d = Math.abs(i - active);
-  return Math.min(d, n - d);
-};
 
 /* ------------------------------------------------------------------ */
 /* Slide bản desktop                                                   */
@@ -26,13 +21,15 @@ function DeskSlide({
   near,
   favorite,
   onFavorite,
+  onBackdropLoaded,
 }: {
   s: ASlide;
   active: boolean;
-  /** Slide đang hiện hoặc kề nó: chỉ các slide này mới tải ảnh. */
+  /** Slide đang hiện hoặc kế nó (khi ảnh active đã tải xong): chỉ các slide này mới tải ảnh. */
   near: boolean;
   favorite: boolean;
   onFavorite: (s: ASlide) => void;
+  onBackdropLoaded: (slug: string) => void;
 }) {
   const liveReady = useLiveReady();
   const desc = stripTags(s.content);
@@ -52,6 +49,8 @@ function DeskSlide({
                 className="object-cover object-top"
                 style={fillStyle}
                 src={s.backdrop}
+                onLoad={() => onBackdropLoaded(s.slug)}
+                onError={() => onBackdropLoaded(s.slug)}
               />
             ) : null}
           </div>
@@ -155,7 +154,17 @@ function DeskSlide({
 /* ------------------------------------------------------------------ */
 /* Slide bản mobile                                                    */
 /* ------------------------------------------------------------------ */
-function MobSlide({ s, active, near }: { s: ASlide; active: boolean; near: boolean }) {
+function MobSlide({
+  s,
+  active,
+  near,
+  onBackdropLoaded,
+}: {
+  s: ASlide;
+  active: boolean;
+  near: boolean;
+  onBackdropLoaded: (slug: string) => void;
+}) {
   const liveReady = useLiveReady();
   const desc = stripTags(s.content);
   return (
@@ -175,6 +184,8 @@ function MobSlide({ s, active, near }: { s: ASlide; active: boolean; near: boole
                 className="object-cover object-top"
                 style={fillStyle}
                 src={s.backdrop}
+                onLoad={() => onBackdropLoaded(s.slug)}
+                onError={() => onBackdropLoaded(s.slug)}
               />
             ) : null}
             <div className="absolute bottom-0 left-0 right-0 h-32 pointer-events-none z-20 anime-mobile-gradient" />
@@ -247,6 +258,24 @@ export function AnimeSection() {
   const [pageHidden, setPageHidden] = useState(false);
   const [dragging, setDragging] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const inView = useInView(rootRef);
+  // Chỉ tải ảnh khi section đã vào viewport (trước đây carousel tự chạy từ lúc
+  // mở trang nên tải hết ảnh dù khách chưa cuộn tới).
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (inView) setSeen(true);
+  }, [inView]);
+  const [loadedSlugs, setLoadedSlugs] = useState<Set<string>>(() => new Set());
+  const markLoaded = useCallback((slug: string) => {
+    setLoadedSlugs((prev) => {
+      if (prev.has(slug)) return prev;
+      const next = new Set(prev);
+      next.add(slug);
+      return next;
+    });
+  }, []);
+  const activeSlug = slides[active]?.slug;
+  const activeLoaded = !!activeSlug && loadedSlugs.has(activeSlug);
   const dragRef = useRef<{ x0: number; y0: number; dx: number; id: number; moved: boolean } | null>(null);
   const swipedAt = useRef(0);
 
@@ -268,12 +297,12 @@ export function AnimeSection() {
     return () => document.removeEventListener("visibilitychange", update);
   }, []);
 
-  // Tự chạy 5s như hero đầu trang: dừng khi hover / ẩn tab / người dùng đã tương tác.
+  // Tự chạy 5s như hero đầu trang: dừng khi hover / ẩn tab / ngoài viewport / người dùng đã tương tác.
   useEffect(() => {
-    if (pageHidden || hovered || autoStopped || n <= 1) return;
+    if (!inView || pageHidden || hovered || autoStopped || n <= 1) return;
     const timer = window.setInterval(() => setActive((a) => (a + 1) % n), 5000);
     return () => window.clearInterval(timer);
-  }, [n, pageHidden, hovered, autoStopped]);
+  }, [n, inView, pageHidden, hovered, autoStopped]);
 
   const markInteracted = useCallback(() => setAutoStopped(true), []);
 
@@ -460,9 +489,10 @@ export function AnimeSection() {
                     <DeskSlide
                       s={s}
                       active={i === active}
-                      near={ringDistance(i, active, n) <= 1}
+                      near={seen && (i === active || (inView && activeLoaded && i === (active + 1) % n))}
                       favorite={favoriteSlugs.includes(s.slug)}
                       onFavorite={toggleFavorite}
+                      onBackdropLoaded={markLoaded}
                     />
                   </div>
                 ))}
@@ -485,7 +515,12 @@ export function AnimeSection() {
                       pointerEvents: i === active ? "auto" : "none",
                     }}
                   >
-                    <MobSlide s={s} active={i === active} near={ringDistance(i, active, n) <= 1} />
+                    <MobSlide
+                      s={s}
+                      active={i === active}
+                      near={seen && (i === active || (inView && activeLoaded && i === (active + 1) % n))}
+                      onBackdropLoaded={markLoaded}
+                    />
                   </div>
                 ))}
               </div>
