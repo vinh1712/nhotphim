@@ -77,9 +77,28 @@ function readJson(file, fallback) {
   }
 }
 
+// Ảnh cũ admin lưu trên Supabase Storage -> CDN ảnh mới (nhanh hơn, cache immutable).
+const OLD_IMAGE_PREFIX =
+  "https://tlbumpjugtltznzuwqwt.supabase.co/storage/v1/object/public/images/";
+const IMAGE_CDN_BASE = "https://img.nhotphim.online/";
+function rewriteImageUrls(value) {
+  if (typeof value === "string") {
+    return value.startsWith(OLD_IMAGE_PREFIX)
+      ? IMAGE_CDN_BASE + value.slice(OLD_IMAGE_PREFIX.length)
+      : value;
+  }
+  if (Array.isArray(value)) return value.map(rewriteImageUrls);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = rewriteImageUrls(v);
+    return out;
+  }
+  return value;
+}
+
 function writeJson(file, value, pretty = false) {
   if (DRY_RUN) return;
-  const text = JSON.stringify(value, null, pretty ? 1 : 0);
+  const text = JSON.stringify(rewriteImageUrls(value), null, pretty ? 1 : 0);
   const tmp = `${file}.tmp`;
   writeFileSync(tmp, text, "utf8");
   try {

@@ -25,6 +25,7 @@ import {
 import { commentsData, moviesData, notificationsData, taxonomiesData } from "@/data";
 import { VN_FLAG_AVATAR } from "./avatar-fallback";
 import { stripBasePath, withBasePath } from "./base-path";
+import { imageUrl } from "./image-url";
 import { markHomeNavigation } from "./overlay";
 import { SB_KEY, SB_URL, sbFetch, sbTable } from "./supabase";
 import { commentTimestamp, playableCount } from "@/components/sites/chophim/detail-types";
@@ -76,7 +77,7 @@ type LiveContextValue = LiveState & {
  *  Danh sách phim ~1,13 MB; sessionStorage bị xoá mỗi khi mở tab/app mới nên
  *  mỗi lần mở lại là một lần tải Supabase. localStorage chỉ tải lại khi cờ
  *  site_version đổi (hoặc quá CACHE_TTL_MS khi chưa cài trigger). */
-const CACHE_KEY = "nhotphim:live:v4";
+const CACHE_KEY = "nhotphim:live:v5";
 /** Cờ thay đổi do trigger Supabase cập nhật. Chỉ đọc/localStorage, ~250B/request. */
 const VERSION_KEY = "nhotphim:site:version";
 /** Chỉ dùng khi trigger site_version chưa có: fallback cache 10 phút. */
@@ -415,14 +416,16 @@ function makeNormalizer(ctx: {
       slug,
       title: str(row.title),
       origin: str(row.titleen),
-      poster: str(row.poster),
-      backdrop: str(row.backdrop) || fallback?.backdrop || null,
-      logo: str(row.logo) || fallback?.logo || null,
+      poster: imageUrl(row.poster),
+      backdrop: imageUrl(row.backdrop) || imageUrl(fallback?.backdrop) || null,
+      logo: imageUrl(row.logo) || imageUrl(fallback?.logo) || null,
       year: num(row.year),
       quality: str(row.quality) || "FHD",
       lang: sub,
       episodeLabel,
-      episodeStills: episodeStills || fallback?.episodeStills || null,
+      episodeStills: episodeStills
+        ? Object.fromEntries(Object.entries(episodeStills).map(([k, v]) => [k, imageUrl(v)]))
+        : fallback?.episodeStills || null,
       status,
       current,
       total,
@@ -586,7 +589,7 @@ function buildComments(rows: Row[], db: Record<string, MovieDetail>): Record<str
       content: c.parent_id && c.reply_to_name ? `@${c.reply_to_name} ${c.content}` : c.content,
       likes: c.likes ?? 0,
       dislikes: c.dislikes ?? 0,
-      avatar: c.author_avatar || FALLBACK_AVATAR,
+      avatar: imageUrl(c.author_avatar) || FALLBACK_AVATAR,
       frame: null,
       emoji: null,
       role: str(c.role) || null,
@@ -606,29 +609,31 @@ function buildComments(rows: Row[], db: Record<string, MovieDetail>): Record<str
   return bySlug;
 }
 
-/** Danh sách phim chỉ select cột nhẹ nên KHÔNG có logo/description; 2 field này
- *  thường được bù từ bản tĩnh movies.json. Phim mới thêm sau lần sync:data gần
- *  nhất không có fallback nên hero bị mất logo + mô tả. Hero là nơi duy nhất
- *  dùng 2 field đó, nên chỉ tải thêm cho đúng các phim đang nằm trong hero. */
+/** Danh sách phim chỉ select cột nhẹ nên KHÔNG có logo/description. Trước đây
+ *  logo hero lấy từ bản tĩnh movies.json rồi mới bù khi thiếu — logo cũ trong
+ *  bản tĩnh (URL Supabase chậm) cứ thế được dùng mãi dù DB đã đổi sang CDN mới.
+ *  Hero là nơi duy nhất dùng logo + mô tả, nên luôn tải lại đúng các phim
+ *  trong hero theo id để nhận logo/mô tả mới nhất (vài chục KB, chỉ 1 lần khi
+ *  mở trang và lưu vào cache). */
 async function enrichHeroFields(
   db: Record<string, MovieDetail>,
   heroIds: Array<string | number>
 ): Promise<void> {
   const byId = new Map<string, MovieDetail>();
   for (const m of Object.values(db)) if (m.id != null) byId.set(String(m.id), m);
-  const need = heroIds
+  const heroMovies = heroIds
     .map((id) => byId.get(String(id)))
-    .filter((m): m is MovieDetail => !!m && (!m.logo || !m.description));
-  if (!need.length) return;
+    .filter((m): m is MovieDetail => !!m);
+  if (!heroMovies.length) return;
   const rows = await sbTable<Row>("movies", "id,logo,description", {
-    id: `in.(${need.map((m) => m.id).join(",")})`,
+    id: `in.(${heroMovies.map((m) => m.id).join(",")})`,
   });
   for (const r of rows) {
     const m = byId.get(String(r.id));
     if (!m) continue;
-    // Có row lưu logo base64 ~367 KB — không kéo vào trang chủ.
-    const logo = typeof r.logo === "string" && !r.logo.startsWith("data:") ? r.logo : "";
-    if (!m.logo && logo) m.logo = logo;
+    // Có row lưu logo base64 ~367 KB — không dùng, nhưng logo CDN mới thì luôn ưu tiên.
+    const logo = typeof r.logo === "string" && !r.logo.startsWith("data:") ? imageUrl(r.logo) : "";
+    if (logo) m.logo = logo;
     if (!m.description && typeof r.description === "string") m.description = r.description;
   }
 }
@@ -929,7 +934,7 @@ function buildNotifications(rows: Row[], db: Record<string, MovieDetail>): LiveN
         movieName: movie?.title || str(row.title),
         ep,
         message: `${ep || "Tập mới"} vừa được cập nhật`,
-        poster: str(row.poster) || movie?.poster || "",
+        poster: imageUrl(row.poster) || movie?.poster || "",
         link: movie ? watchHref(movie.slug, hash) : null,
         createdAt: str(row.created_at),
       };
@@ -948,6 +953,8 @@ const LiveContext = createContext<LiveContextValue>({
 function readCache(): LiveState | null {
   if (typeof window === "undefined") return null;
   try {
+    // Bỏ cache v4 (còn URL ảnh Supabase cũ) để không chiếm quota và không bị dùng lại.
+    window.localStorage.removeItem("nhotphim:live:v4");
     // localStorage: giữ cache qua lần mở tab/app sau (sessionStorage thì không).
     // Trình duyệt/WebView chặn storage hoặc hết quota -> tự rơi về fetch thường.
     const raw = window.localStorage.getItem(CACHE_KEY);

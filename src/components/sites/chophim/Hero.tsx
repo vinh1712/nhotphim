@@ -53,8 +53,12 @@ function HeroSlide({
 
   return (
     <div
-      className={`swiper-slide absolute inset-0 h-full w-full transition-opacity duration-300 ${
-        active ? "z-10 opacity-100" : "pointer-events-none z-0 opacity-0"
+      className={`swiper-slide absolute inset-0 h-full w-full ${
+        // Slide cũ ẩn NGAY (không fade chậm) để nền/chữ/logo phim trước không
+        // chồng lên phim mới. Slide mới tự fade vào từ nền tối.
+        active
+          ? "z-10 opacity-100 transition-opacity duration-300"
+          : "pointer-events-none invisible z-0 opacity-0"
       }`}
       aria-hidden={!active}
     >
@@ -68,6 +72,7 @@ function HeroSlide({
               style={fillStyle}
               src={slide.backdrop}
               loading={active ? "eager" : "lazy"}
+              fetchPriority={active ? "high" : "low"}
               decoding="async"
               draggable={false}
               onLoad={() => onBackdropLoaded(slide.slug)}
@@ -84,7 +89,10 @@ function HeroSlide({
         <div className="pointer-events-none absolute inset-0 z-20 flex items-end pb-0 md:pb-[6vw] lg:pb-[5vw] xl:pb-32">
           <div
             className={`mx-auto w-full max-w-[1400px] px-4 md:px-8 ${
-              active ? "pointer-events-auto" : "pointer-events-none"
+              // Chỉ hiện chữ/logo của slide đang active. Trước đây slide cũ vẫn
+              // còn opacity khi fade 300ms nên tên/logo phim trước chồng lên
+              // phim mới -> nháy tên phim đằng trước.
+              active ? "visible pointer-events-auto" : "invisible pointer-events-none"
             }`}
           >
             <div className="relative top-0 mx-auto flex max-w-xl flex-col items-center text-center md:mx-0 md:max-w-[50vw] md:items-start md:text-left lg:max-w-2xl">
@@ -100,6 +108,8 @@ function HeroSlide({
                       className="h-full w-full object-contain object-left-bottom drop-shadow-[0_2px_10px_rgba(0,0,0,0.5)]"
                       src={slide.logo}
                       loading={active ? "eager" : "lazy"}
+                      fetchPriority={active ? "high" : "low"}
+                      decoding="async"
                       draggable={false}
                     />
                   </div>

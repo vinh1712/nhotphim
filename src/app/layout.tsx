@@ -55,6 +55,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="vi">
       <head>
+        {/* Ảnh hero/logo phim giờ tải từ CDN ảnh mới — mở kết nối sớm để ảnh đầu tiên không phải chờ DNS/TLS. */}
+        <link rel="preconnect" href="https://img.nhotphim.online" />
         {/* Bấm logo/link về trang chủ: head script gắn cờ để overlay giữ đủ lâu
             cho ảnh hero vẽ xong. Các lần tải trang khác vẫn hiện overlay bình
             thường (overlay chờ dữ liệu sống nên không lộ bản tĩnh cũ). */}

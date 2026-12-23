@@ -173,6 +173,8 @@ export function MobileHero() {
             aria-hidden
             className="h-full w-full scale-[1.08] object-cover object-center opacity-35 blur-[16px] saturate-75 transition-[background-image] duration-500"
             src={m.backdrop || m.poster || ""}
+            fetchPriority="high"
+            decoding="async"
           />
         ) : null}
       </div>
@@ -262,6 +264,7 @@ export function MobileHero() {
                     alt={s.title}
                     className="h-full w-full object-cover"
                     loading={i === active ? "eager" : "lazy"}
+                    fetchPriority={i === active ? "high" : "low"}
                     decoding="async"
                     draggable={false}
                     src={s.poster || s.backdrop}
